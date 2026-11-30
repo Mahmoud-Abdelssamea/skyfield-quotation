@@ -308,7 +308,9 @@ function calculateProforma(snap,opts){
   }else if(opts.basis==='progress'){
     // Use the net contract value after the quotation discount. This prevents a progress invoice
     // from billing percentages against the pre-discount quotation amount.
-    const progressItems=collectProgressContractItems(snap,!!opts.includeOptional);
+    // Quotation items removed from this invoice are left out; items added on the invoice are billed in full below.
+    const removed=new Set(opts.removedKeys||[]);
+    const progressItems=collectProgressContractItems(snap,!!opts.includeOptional).filter(x=>!removed.has(progressItemKey(x)));
     // Each item carries its own prior (already invoiced) and current (now reported) cumulative
     // completion %. Only the difference between them is billed on this invoice.
     const progMap={};
@@ -327,6 +329,14 @@ function calculateProforma(snap,opts){
       sum+=total;
       return {...x,sn:x.sn||String(idx+1),qty,quoteQty:x.qty,priorPct,currentPct,deltaPct,autoPriorPct:Number.isFinite(parseFloat(p.autoPriorPct))?parseFloat(p.autoPriorPct):priorPct,
         baseLineTotal:lineTotal,contractLineTotal:lineTotal,unitPrice:roundMoney(qty?total/qty:0),total};
+    });
+    // Items added on this invoice (not in the quotation): quantity × unit price, billed 100% now.
+    (opts.extraItems||[]).forEach((e,i)=>{
+      const qty=Math.max(0,parseFloat(e.qty)||0),price=Math.max(0,parseFloat(e.unitPrice)||0),total=roundMoney(qty*price);
+      sum+=total;
+      rows.push({itemId:'extra:'+i,extra:true,sn:String(rows.length+1),description:String(e.description||'').trim()||'Additional item',specification:'',remark:'',qty,unit:String(e.unit||'').trim()||'EA',
+        optional:false,showQty:true,showUnitPrice:true,showTotal:true,quoteQty:0,priorPct:0,currentPct:100,deltaPct:100,autoPriorPct:0,
+        baseUnitPrice:price,baseLineTotal:total,contractLineTotal:total,unitPrice:price,total});
     });
     totalBefore=roundMoney(sum);
     discount=0;
@@ -392,11 +402,22 @@ function onPiBasisChange(){
 // Builds (or rebuilds) the per-item completion-% table for progress-based invoicing.
 // Preserves any percentage the user already typed for a given item across rebuilds, and pre-fills
 // values from pendingProgressValues (used once, right after opening/editing a record).
+// Items of this progress invoice: quotation items can be removed (and restored), and items not in the quotation can be
+// added (description, quantity, unit, unit price; billed in full). Both are saved with the invoice.
+let piRemovedKeys=new Set(),piExtraItems=[];
+function piResetItemChanges(pi){piRemovedKeys=new Set((pi&&pi.removedItems)||[]);piExtraItems=((pi&&pi.extraItems)||[]).map(e=>({...e}))}
+function piRemoveItem(key){piRemovedKeys.add(key);renderPiProgressRows();recalcProformaModal()}
+function piRestoreItems(){piRemovedKeys=new Set();renderPiProgressRows();recalcProformaModal()}
+function piAddExtraItem(){piExtraItems.push({description:'',qty:1,unit:'EA',unitPrice:0});renderPiProgressRows();recalcProformaModal();
+  const rows=document.querySelectorAll('#pi-progress-wrap .pi-extra-desc');rows[rows.length-1]?.focus()}
+function piRemoveExtra(i){piExtraItems.splice(i,1);renderPiProgressRows();recalcProformaModal()}
+function piExtraInput(i,field,value){if(!piExtraItems[i])return;piExtraItems[i][field]=value;recalcProformaModal()}
 function renderPiProgressRows(){
   const wrap=document.getElementById('pi-progress-wrap');if(!wrap||!piWorkingSource)return;
   const snap=piWorkingSource.snapshot||piWorkingSource.quoteSnapshot||{};
   const includeOptional=document.getElementById('pi-include-optional').checked;
-  const items=collectProgressContractItems(snap,includeOptional);
+  const allItems=collectProgressContractItems(snap,includeOptional),items=allItems.filter(it=>!piRemovedKeys.has(progressItemKey(it)));
+  const removedNames=allItems.filter(it=>piRemovedKeys.has(progressItemKey(it))).map(it=>it.description||'');
   const existingId=document.getElementById('pi-id').value;
   const priorMap=getPriorProgressMap(piWorkingSource,existingId);
   const keep={},keepQty={},keepPrior={};
@@ -405,10 +426,11 @@ function renderPiProgressRows(){
   wrap.querySelectorAll('.pi-prog-prior').forEach(inp=>{keepPrior[inp.dataset.key]=inp.value;});
   const pendQty=(pendingProgressValues&&pendingProgressValues.__qty)||{},pendPrior=(pendingProgressValues&&pendingProgressValues.__prior)||{};
   const inputStyle='width:70px;padding:4px 6px;border:1px solid var(--gray-200);border-radius:5px;font-size:11px';
-  if(!items.length){
+  if(!allItems.length&&!piExtraItems.length){
     wrap.innerHTML='<div class="pi-progress-note">No line items available for this quotation.</div>';
     return;
   }
+  const ar=sfUiLanguage==='ar',removeBtn=(onclick,label)=>`<button type="button" class="pi-item-remove" onclick="${onclick}" aria-label="${escHtml(label)}" title="${escHtml(label)}">✕</button>`;
   wrap.innerHTML=`<table class="pi-progress-table"><thead><tr>
       <th>Item</th><th class="num">Qty</th><th class="num">Line Amount</th>
       <th class="num">Previously Invoiced %</th><th class="num">Completion % Now *</th><th class="num">This Invoice</th>
@@ -422,14 +444,21 @@ function renderPiProgressRows(){
       const carriedQty=(priorMap.__qty||{})[key]??(priorMap.__qty||{})[legacyKey];
       const qtyVal=pick(keepQty,pendQty,carriedQty>0?carriedQty:it.qty),priorVal=pick(keepPrior,pendPrior,prior);
       return `<tr data-key="${escHtml(key)}" data-base="${it.baseLineTotal}" data-prior="${prior}" data-qty="${it.qty}">
-        <td>${escHtml(it.description||('Item '+(i+1)))}</td>
+        <td><div class="pi-item-name">${removeBtn(`piRemoveItem(${escHtml(JSON.stringify(key))})`,ar?'حذف البند من هذه الفاتورة':'Remove item from this invoice')}<span>${escHtml(it.description||('Item '+(i+1)))}</span></div></td>
         <td class="num"><input type="number" class="pi-prog-qty" data-key="${escHtml(key)}" min="0" step="any" style="${inputStyle}" value="${escHtml(String(qtyVal))}" aria-label="Quantity" oninput="recalcProformaModal()"></td>
         <td class="num pi-prog-line">${fmtPiSAR(it.baseLineTotal)}</td>
         <td class="num"><input type="number" class="pi-prog-prior" data-key="${escHtml(key)}" min="0" max="100" step="0.01" style="${inputStyle}" value="${escHtml(String(priorVal))}" aria-label="Previously invoiced %" oninput="recalcProformaModal()"></td>
         <td class="num"><input type="number" class="pi-prog-pct" data-key="${escHtml(key)}" min="0" max="100" step="0.01" value="${escHtml(String(val))}" oninput="recalcProformaModal()"></td>
         <td class="num pi-prog-amt">SAR 0.00</td>
       </tr>`;
-    }).join('')}</tbody></table>
+    }).join('')}${piExtraItems.map((e,i)=>`<tr class="pi-extra-row" data-extra="${i}">
+        <td><div class="pi-item-name">${removeBtn(`piRemoveExtra(${i})`,ar?'حذف البند':'Remove item')}<input type="text" class="pi-extra-desc" maxlength="300" style="width:100%;min-width:140px;padding:4px 6px;border:1px solid var(--gray-200);border-radius:5px;font-size:11px" value="${escHtml(e.description||'')}" placeholder="${escHtml(ar?'وصف البند':'Item description')}" aria-label="${escHtml(ar?'وصف البند':'Item description')}" oninput="piExtraInput(${i},'description',this.value)"></div></td>
+        <td class="num"><input type="number" class="pi-extra-qty" min="0" step="any" style="${inputStyle}" value="${escHtml(String(e.qty??''))}" aria-label="Quantity" oninput="piExtraInput(${i},'qty',this.value)"><input type="text" class="pi-extra-unit" maxlength="20" style="width:52px;margin-top:3px;padding:3px 5px;border:1px solid var(--gray-200);border-radius:5px;font-size:10.5px" value="${escHtml(e.unit||'')}" placeholder="${escHtml(ar?'الوحدة':'Unit')}" aria-label="${escHtml(ar?'الوحدة':'Unit')}" oninput="piExtraInput(${i},'unit',this.value)"></td>
+        <td class="num"><input type="number" class="pi-extra-price" min="0" step="0.01" style="${inputStyle}" value="${escHtml(String(e.unitPrice??''))}" aria-label="${escHtml(ar?'سعر الوحدة':'Unit price')}" title="${escHtml(ar?'سعر الوحدة':'Unit price')}" oninput="piExtraInput(${i},'unitPrice',this.value)"></td>
+        <td class="num">—</td><td class="num">100%</td>
+        <td class="num pi-extra-amt">SAR 0.00</td>
+      </tr>`).join('')}</tbody></table>
+    <div class="pi-item-tools"><button type="button" class="pi-item-add" onclick="piAddExtraItem()">+ ${escHtml(ar?'إضافة بند':'Add item')}</button>${removedNames.length?`<span class="pi-item-removed">${escHtml((ar?'محذوف من هذه الفاتورة: ':'Removed from this invoice: ')+removedNames.join('، '))}</span><button type="button" class="pi-item-restore" onclick="piRestoreItems()">${escHtml(ar?'استرجاع':'Restore')}</button>`:''}</div>
     <div class="pi-progress-note">Enter the cumulative completion % for each item. The system deducts all earlier progress invoices and any percentage advance already issued, and bills only the new difference. Line Amount is the net contract value after quotation discount. Quantity and Previously Invoiced % can be changed for this invoice: the line is then priced at the quotation's unit price.</div>
     <div class="pi-invoiced-warn" id="pi-prog-warn" aria-live="polite" style="display:none;font-size:12px;margin:6px 2px 0"></div>`;
   pendingProgressValues=null;
@@ -443,7 +472,7 @@ function currentPiOptions(){
     fixedMode:document.getElementById('pi-fixed-mode').value,
     includeOptional:document.getElementById('pi-include-optional').checked
   };
-  if(basis==='progress')opts.itemProgress=currentProgressInputs();
+  if(basis==='progress'){opts.itemProgress=currentProgressInputs();opts.removedKeys=[...piRemovedKeys];opts.extraItems=piExtraItems.map(e=>({...e}))}
   return opts;
 }
 function canCreateProformaFromQuote(rec){
@@ -508,6 +537,8 @@ function recalcProformaModal(){
       if(line&&li)line.textContent=fmtPiSAR(li.contractLineTotal);
       if(li&&li.priorPct<(parseFloat(tr.dataset.prior)||0)-0.0001)lower++;
     });
+    const extras=(calc.lineItems||[]).filter(li=>li.extra);
+    document.querySelectorAll('#pi-progress-wrap tr[data-extra]').forEach(tr=>{const li=extras[Number(tr.dataset.extra)],cell=tr.querySelector('.pi-extra-amt');if(cell)cell.textContent=fmtPiSAR(li?li.total:0)});
     // Typing a lower "previously invoiced %" than the earlier invoices add up to can bill the same work twice: warn, never block.
     const warn=document.getElementById('pi-prog-warn');
     if(warn){warn.style.display=lower?'':'none';
@@ -544,7 +575,7 @@ function clearPiModal(){
   ['pi-id','pi-source-id','pi-number','pi-date','pi-client','pi-client-vat','pi-client-address','pi-attention','pi-client-tel','pi-client-email','pi-project','pi-subject','pi-quote-ref','pi-po-ref','pi-payment-desc','pi-notes','pi-fixed-amount'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
   document.getElementById('pi-basis').value='full';document.getElementById('pi-percentage').value='10';document.getElementById('pi-fixed-mode').value='beforeVat';document.getElementById('pi-include-optional').checked=false;
   document.getElementById('pi-progress-wrap').innerHTML='';document.getElementById('pi-progress-wrap').style.display='none';
-  pendingProgressValues=null;
+  pendingProgressValues=null;piResetItemChanges(null);
 }
 async function openProformaFromQuotation(id){
   const src=savedQuotes.find(q=>q.id===id);if(!src)return;
@@ -600,6 +631,7 @@ function editProforma(id){
   document.getElementById('pi-signature-status').textContent=proformaSignature?'Saved signature will be used.':'';
   document.getElementById('pi-stamp-status').textContent=proformaStamp?'Saved stamp will be used.':'';
   if(pi.basis==='progress'){
+    piResetItemChanges(pi);
     pendingProgressValues={};
     pendingProgressValues.__qty={};pendingProgressValues.__prior={};
     (pi.itemsProgress||[]).forEach(ip=>{pendingProgressValues[ip.key]=ip.currentPct;
@@ -637,12 +669,15 @@ function validateProforma(calc){
   }
   if(opts.basis==='fixed'&&opts.fixedAmount<=0)return 'Fixed Amount must be greater than zero.';
   if(opts.basis==='progress'){
-    if(!opts.itemProgress||!opts.itemProgress.length)return 'No line items are available for a progress-based invoice.';
+    const extras=opts.extraItems||[];
+    if((!opts.itemProgress||!opts.itemProgress.length)&&!extras.length)return 'No line items are available for a progress-based invoice.';
+    if(extras.some(e=>!String(e.description||'').trim()))return sfLang('Enter a description for every added item.','اكتب وصفًا لكل بند مضاف.');
+    if(extras.some(e=>!(parseFloat(e.qty)>0)||!(parseFloat(e.unitPrice)>0)))return sfLang('Every added item needs a quantity and a unit price above zero.','كل بند مضاف يحتاج كمية وسعر وحدة أكبر من صفر.');
     if(opts.itemProgress.some(p=>p.qty!==undefined&&!(p.qty>0)))return 'Quantity must be greater than zero.';
     if(opts.itemProgress.some(p=>p.priorPct>100.0001))return 'Previously Invoiced % cannot exceed 100%.';
     if(opts.itemProgress.some(p=>p.currentPct<p.priorPct-0.0001))return 'Completion % cannot be lower than the percentage already invoiced for an item.';
     if(opts.itemProgress.some(p=>p.currentPct>100.0001))return 'Completion % cannot exceed 100%.';
-    if(!opts.itemProgress.some(p=>(p.currentPct-p.priorPct)>0.0001))return 'Enter a completion % greater than what was previously invoiced for at least one item.';
+    if(!opts.itemProgress.some(p=>(p.currentPct-p.priorPct)>0.0001)&&!extras.length)return 'Enter a completion % greater than what was previously invoiced for at least one item.';
   }
   if(calc.totalAfterDiscount<=0||calc.grandTotal<=0)return 'Requested Proforma Invoice amount must be greater than zero.';
   if(calc.grandTotal<0||!Number.isFinite(calc.grandTotal))return 'The total calculation is invalid.';
@@ -673,7 +708,9 @@ async function saveProforma(openPreview){
     basis:opts.basis,percentage:opts.percentage,fixedAmount:opts.fixedAmount,fixedMode:opts.fixedMode,includeOptional:opts.includeOptional,
     sourceQuoteId:src.id||old?.sourceQuoteId||'',sourceQuotation:src.number||old?.sourceQuotation||'',projectId:src.projectId||old?.projectId||'',quoteSnapshot:deepClone(src.snapshot||src.quoteSnapshot||{}),
     lineItems:calc.lineItems,totals:calc,
-    itemsProgress:opts.basis==='progress'?calc.lineItems.map(li=>({itemId:li.itemId||'',key:progressItemKey(li),legacyKey:progressLegacyKey(li),description:li.description,priorPct:li.priorPct,currentPct:li.currentPct,deltaPct:li.deltaPct,
+    removedItems:opts.basis==='progress'?[...(opts.removedKeys||[])]:[],
+    extraItems:opts.basis==='progress'?(opts.extraItems||[]).map(e=>({description:String(e.description||'').trim(),qty:parseFloat(e.qty)||0,unit:String(e.unit||'').trim()||'EA',unitPrice:parseFloat(e.unitPrice)||0})):[],
+    itemsProgress:opts.basis==='progress'?calc.lineItems.filter(li=>!li.extra).map(li=>({itemId:li.itemId||'',key:progressItemKey(li),legacyKey:progressLegacyKey(li),description:li.description,priorPct:li.priorPct,currentPct:li.currentPct,deltaPct:li.deltaPct,
       qty:li.qty,quoteQty:li.quoteQty,priorEdited:Math.abs((li.priorPct||0)-(li.autoPriorPct||0))>0.0001})):[],
     createdAt:old?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),
     _syncRevision:old?._syncRevision,_syncUpdatedAt:old?._syncUpdatedAt,_syncDeletedAt:old?._syncDeletedAt

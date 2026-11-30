@@ -694,6 +694,15 @@
   .pi-progress-table th { background:var(--gray-100);font-size:11px;text-transform:uppercase;color:var(--gray-500);font-weight:700; }
   .pi-progress-table td.num,.pi-progress-table th.num { text-align:right; }
   .pi-progress-table input.pi-prog-pct { width:70px;padding:4px 6px;border:1px solid var(--gray-200);border-radius:5px;font-size:11px; }
+  /* Remove a quotation item from this invoice, add an item not in the quotation, restore removed items. */
+  .pi-progress-table .pi-item-remove { width:24px;height:24px;border:1px solid transparent;border-radius:6px;background:none;color:#a02a26;font-size:12px;line-height:1;cursor:pointer; }
+  .pi-progress-table .pi-item-remove:hover,.pi-progress-table .pi-item-remove:focus-visible { background:#fdecec;border-color:#f1c6c4;outline:none; }
+  .pi-progress-table tr.pi-extra-row td { background:#fffaf3; }
+  .pi-item-tools { display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 2px 0;font-size:11px; }
+  .pi-item-add,.pi-item-restore { border:1px dashed var(--orange);background:#fff8f1;color:#b4530a;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer; }
+  .pi-item-add:hover,.pi-item-restore:hover { background:#ffeedd; }
+  .pi-item-restore { border-style:solid;border-color:var(--gray-200);background:#fff;color:var(--navy); }
+  .pi-item-removed { color:var(--gray-500); }
   .pi-progress-table tr:last-child td { border-bottom:none; }
   .pi-progress-note { font-size:11px;color:var(--gray-500);margin:6px 2px 0; }
   .pi-image-row { display:grid;grid-template-columns:1fr 1fr;gap:12px; }
@@ -1215,3 +1224,5 @@
 .sf-confirm .sf-confirm-body{white-space:pre-line;font-size:13px;color:var(--gray-700);line-height:1.5}
 .sf-dialog .sf-btn-danger{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .sf-dialog .sf-btn-danger:hover{background:#991b1b}
+  .pi-progress-table .pi-item-name { display:flex;align-items:center;gap:6px; }
+  .pi-progress-table .pi-item-name .pi-item-remove { flex:0 0 auto; }
