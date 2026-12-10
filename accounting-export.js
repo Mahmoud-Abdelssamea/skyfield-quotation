@@ -82,7 +82,7 @@ async function exportForAccounting(){
  // Sheet 1: one row per expense.
  const H=[T('#','#'),T('التاريخ','Date'),T('المهندس','Engineer'),T('رقم المهندس','Engineer No.'),T('المشروع','Project'),T('البند','Category'),T('الوصف','Description'),T('المبلغ (ريال)','Amount (SAR)'),T('التصفية','Settlement'),T('تاريخ التصفية','Settled on'),T('الإيصال','Receipt'),T('ملاحظة','Note'),T('المرجع','Reference')].map(v=>({v,s:1}));
  const body=rows.map((r,i)=>{const m=member(r.user_id),file=names.get(i);return[
-  {n:i+1,s:8},{d:r.day,s:4},{v:m.name||'',s:2},{v:m.engineer_id||'',s:8},{v:project(r.project_id),s:2},{v:tr(labels[r.category])||r.category||'',s:2},{v:r.description||'',s:2},{n:Number(r.amount)||0,s:3},
+  {n:i+1,s:8},{d:r.day,s:4},{v:m.name||'',s:2},{v:m.employee_no||m.engineer_id||'',s:8},{v:project(r.project_id),s:2},{v:tr(labels[r.category])||r.category||'',s:2},{v:r.description||'',s:2},{n:Number(r.amount)||0,s:3},
   {v:tr(r.settled_at?'مصفّى':'غير مصفّى'),s:2},r.settled_at?{d:riyadhDate(r.settled_at),s:4}:{v:'',s:2},
   file?{f:`HYPERLINK("receipts/${file.replace(/"/g,'""')}","${file.replace(/"/g,'""')}")`,v:file,s:6}:{v:'',s:2},{v:notes.get(i)||'',s:2},{v:String(r.id||'').slice(0,8),s:8}]});
  const total=rows.reduce((s,r)=>s+(Number(r.amount)||0),0),last=rows.length+1;
@@ -90,13 +90,13 @@ async function exportForAccounting(){
  // Sheet 2: totals by engineer, project and category.
  const group=key=>{const g=new Map();rows.forEach(r=>{const k=key(r),x=g.get(k)||{count:0,total:0,open:0};x.count++;x.total+=Number(r.amount)||0;if(!r.settled_at)x.open+=Number(r.amount)||0;g.set(k,x)});return[...g.entries()].sort((a,b)=>b[1].total-a[1].total)};
  const sum=[[T('المهندس','Engineer'),T('رقم المهندس','Engineer No.'),T('عدد المصروفات','Expenses'),T('الإجمالي','Total'),T('غير المصفّى','Not settled')].map(v=>({v,s:1})),
-  ...group(r=>r.user_id).map(([id,x])=>[{v:member(id).name||'',s:2},{v:member(id).engineer_id||'',s:8},{n:x.count,s:8},{n:x.total,s:3},{n:x.open,s:3}]),[],
+  ...group(r=>r.user_id).map(([id,x])=>[{v:member(id).name||'',s:2},{v:member(id).employee_no||member(id).engineer_id||'',s:8},{n:x.count,s:8},{n:x.total,s:3},{n:x.open,s:3}]),[],
   [T('المشروع','Project'),'',T('عدد المصروفات','Expenses'),T('الإجمالي','Total')].map(v=>({v,s:1})),
   ...group(r=>project(r.project_id)).map(([k,x])=>[{v:k,s:2},{v:'',s:2},{n:x.count,s:8},{n:x.total,s:3}]),[],
   [T('البند','Category'),'',T('عدد المصروفات','Expenses'),T('الإجمالي','Total')].map(v=>({v,s:1})),
   ...group(r=>tr(labels[r.category])||r.category||'').map(([k,x])=>[{v:k,s:2},{v:'',s:2},{n:x.count,s:8},{n:x.total,s:3}]),[],
   [{v:T('الإجمالي','Total'),s:7},{v:'',s:7},{n:rows.length,s:7},{n:total,s:5}]];
- const base=`SkyField_Expenses_${month}${engineer!=='all'?'_'+safeName(member(engineer).engineer_id||member(engineer).name):''}${unsettledOnly?'_unsettled':''}`;
+ const base=`SkyField_Expenses_${month}${engineer!=='all'?'_'+safeName(member(engineer).employee_no||member(engineer).engineer_id||member(engineer).name):''}${unsettledOnly?'_unsettled':''}`;
  out[base+'.xlsx']=[workbook([{name:T('المصروفات','Expenses'),rows:[H,...body,totalRow],widths:[6,12,22,13,22,16,32,14,12,13,38,24,11],filterTo:'M'+last},{name:T('الملخص','Summary'),rows:sum,widths:[26,14,14,16,16]}],rtl),{level:0}];
  status(T('جاري تجهيز الملف…','Building the file…'));
  sfTimesheetDownload(fflate.zipSync(out),base+'.zip','application/zip');
@@ -114,7 +114,7 @@ $('acctXMonth').addEventListener('change',()=>{monthTouched=true});
 window.sfAccountingExportSync=function(){
  const admin=typeof me!=='undefined'&&me&&me.role==='admin';panel.hidden=!admin;if(!admin)return;
  const select=$('acctXEngineer'),old=select.value||'all';
- select.innerHTML=`<option value="all">${esc(tr('كل المهندسين'))}</option>`+(typeof approvalPeople==='function'?approvalPeople():members).map(m=>`<option value="${esc(m.user_id)}">${esc(m.name)} — ${esc(m.engineer_id)}</option>`).join('');
+ select.innerHTML=`<option value="all">${esc(tr('كل المهندسين'))}</option>`+(typeof approvalPeople==='function'?approvalPeople():members).map(m=>`<option value="${esc(m.user_id)}">${esc(m.name)} — ${esc(m.employee_no||m.engineer_id)}</option>`).join('');
  select.value=members.some(m=>m.user_id===old)?old:'all';
  if(!monthTouched||!$('acctXMonth').value)$('acctXMonth').value=$('month').value;
 };

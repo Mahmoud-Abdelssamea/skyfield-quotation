@@ -11,7 +11,7 @@ function sfTimesheetModel(member,rows,options,projectList){
  const byDay=new Map();for(const r of relevant){if(byDay.has(r.day))throw Error('Duplicate attendance date: '+r.day);byDay.set(r.day,r)}
  const projectIds=[...new Set(relevant.map(r=>r.project_id).filter(Boolean))].sort();const codes=new Map(projectIds.map((id,i)=>[id,'P'+(i+1)]));
  let normal=0,friday=0,worked=0;
- const cells={E4:options.po,E5:options.prepared,N5:'PROJECT: '+(options.project==='all'?'All projects':projectList.find(p=>String(p.id)===options.project)?.name||options.project),AD4:days[0]+' TO '+days.at(-1),B10:member.name,B11:'ID: '+member.engineer_id,B12:'',B13:'',E17:options.normalFactor,K17:options.fridayFactor,P17:options.hours,B22:options.signature,N22:options.clientSignature,Z22:options.managerSignature};
+ const cells={E4:options.po,E5:options.prepared,N5:'PROJECT: '+(options.project==='all'?'All projects':projectList.find(p=>String(p.id)===options.project)?.name||options.project),AD4:days[0]+' TO '+days.at(-1),B10:member.name,B11:'ID: '+(member.employee_no||member.engineer_id),B12:'',B13:'',E17:options.normalFactor,K17:options.fridayFactor,P17:options.hours,B22:options.signature,N22:options.clientSignature,Z22:options.managerSignature};
  for(let i=0;i<31;i++){
   const c=sfTimesheetColumn(i+5),day=days[i],row=day&&byDay.get(day);cells[c+'7']=day?i+1:'';cells[c+'8']=day?(Date.parse(day+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000:'';cells[c+'9']=day?['SUN','MON','TUE','WED','THU','FRI','SAT'][new Date(day+'T12:00:00Z').getUTCDay()]:'';
   let regular='',ot='',project='',review='';if(row){
@@ -42,7 +42,7 @@ function sfFillTimesheet(template,model){
  if(!book.includes('_xlnm.Print_Area')){const area='<definedName name="_xlnm.Print_Area" localSheetId="0">Timesheet!$B$2:$AO$25</definedName>';book=book.includes('</definedNames>')?book.replace('</definedNames>',area+'</definedNames>'):book.replace(/<calcPr\b/, '<definedNames>'+area+'</definedNames><calcPr');if(!book.includes('_xlnm.Print_Area'))book=book.replace('</workbook>','<definedNames>'+area+'</definedNames></workbook>');}
  files['xl/workbook.xml']=fflate.strToU8(book);sfAddDailyTimesheet(files,model);return fflate.zipSync(files,{level:6});
 }
-function sfTimesheetFilename(member,month){return 'Timesheet_'+String(member.engineer_id).replace(/[^\w-]/g,'_')+'_'+member.user_id.slice(0,8)+'_'+month+'.xlsx'}
+function sfTimesheetFilename(member,month){return 'Timesheet_'+String(member.employee_no||member.engineer_id).replace(/[^\w-]/g,'_')+'_'+member.user_id.slice(0,8)+'_'+month+'.xlsx'}
 function sfTimesheetDownload(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type})),link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000)}
 let sfSimpleListReady=false;
 function renderTimesheetControls(){
@@ -52,7 +52,7 @@ function renderTimesheetControls(){
   const engFilter=$('approvalEngineer')?.closest('label');if(engFilter)engFilter.hidden=true;
   if(!sfSimpleListReady){sfSimpleListReady=true;$('approvalState').value='all';if(typeof renderApprovalTable==='function')renderApprovalTable();}
  }const list=me.role==='admin'?(typeof approvalPeople==='function'?approvalPeople():members):members.filter(m=>m.user_id===me.user_id),previous=$('timesheetEngineer').value;
- $('timesheetEngineer').innerHTML=list.map(m=>`<option value="${esc(m.user_id)}">${esc(m.name)} — ${esc(m.engineer_id)}</option>`).join('');$('timesheetEngineer').value=list.some(m=>m.user_id===previous)?previous:me.user_id;
+ $('timesheetEngineer').innerHTML=list.map(m=>`<option value="${esc(m.user_id)}">${esc(m.name)} — ${esc(m.employee_no||m.engineer_id)}</option>`).join('');$('timesheetEngineer').value=list.some(m=>m.user_id===previous)?previous:me.user_id;
  if(!$('timesheetEngineer').value&&list.length)$('timesheetEngineer').value=list[0].user_id;
  $('timesheetAll').hidden=me.role!=='admin';
  const selected=$('timesheetProject').value;$('timesheetProject').innerHTML='<option value="all">'+(language==='en'?'All projects':'كل المشاريع')+'</option>'+projects.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');$('timesheetProject').value=projects.some(p=>String(p.id)===selected)?selected:'all';
@@ -85,7 +85,7 @@ function setupTimesheetExports(){
 
 // One workbook, with an additional daily register listing full project names.
 function sfAddDailyTimesheet(files,model){
- const rows=[['SKY FIELD — Approved monthly timesheet'],[model.member.name,model.member.engineer_id,model.month],[],['Date','Project','Attendance','Regular hours','Overtime hours']];
+ const rows=[['SKY FIELD — Approved monthly timesheet'],[model.member.name,model.member.employee_no||model.member.engineer_id,model.month],[],['Date','Project','Attendance','Regular hours','Overtime hours']];
  for(const r of model.daily)rows.push([r.date,r.project,r.status,r.hours,r.ot]);
  const workDays=model.daily.filter(r=>['inside','outside','office'].includes(r.status)).length;
  rows.push(['TOTAL',workDays+' work days','',model.daily.reduce((n,r)=>n+r.hours,0),model.daily.reduce((n,r)=>n+r.ot,0)]);
