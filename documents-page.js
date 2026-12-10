@@ -130,7 +130,7 @@ function sfDocsRender(){
     ${sfDocsLoading?`<div class="docs-status">${sfDocsEsc(sfDocsT('Loading…','جاري التحميل…'))}</div>`:''}
     <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>${sfDocsEsc(sfDocsT('Employee','الموظف'))}</th><th>${sfDocsEsc(sfDocsT('Code','الكود'))}</th><th>${sfDocsEsc(sfDocsT('Iqama','الإقامة'))}</th><th>SEC-ID</th>${sfDocsCanEdit?`<th>${sfDocsEsc(sfDocsT('Actions','إجراءات'))}</th>`:''}</tr></thead>
     <tbody>${rows.map(r=>`<tr data-search="${sfDocsEsc([r.name,r.name_en,r.empid,r.iqama,r.sec_id_no,r.email].filter(Boolean).join(' ').toLowerCase())}">
-      <td class="docs-name-cell"${L(sfDocsT('Employee','الموظف'))}><div class="docs-person"><span class="docs-avatar">${sfDocsEsc(String(r.name_en||r.name||'?').replace(/[^\p{L}]/gu,'').charAt(0).toUpperCase()||'?')}</span><span><b><bdi>${sfDocsEsc(r.name)}</bdi></b>${r.name_en?`<span class="en" dir="ltr">${sfDocsEsc(r.name_en)}</span>`:''}${r.email?`<span class="en docs-email" dir="ltr">${sfDocsEsc(r.email)}</span>`:''}</span></div></td>
+      <td class="docs-name-cell"${L(sfDocsT('Employee','الموظف'))}><div class="docs-person"><span class="docs-avatar">${sfDocsEsc(String(r.name_en||r.name||'?').replace(/[^\p{L}]/gu,'').charAt(0).toUpperCase()||'?')}</span><span><b><bdi>${sfDocsEsc(r.name)}</bdi></b>${r.name_en?`<span class="en" dir="ltr">${sfDocsEsc(r.name_en)}</span>`:''}${r.email?`<span class="en docs-email" dir="ltr">${sfDocsEsc(r.email)}</span>${r.verified?'':`<small class="docs-email-unconfirmed">${sfDocsEsc(sfDocsT('Email not confirmed by the employee','البريد لم يؤكده الموظف'))}</small>`}`:''}</span></div></td>
       <td${L(sfDocsT('Code','الكود'))}>${r.empid?`<span class="docs-code" dir="ltr">${sfDocsEsc(r.empid)}</span>`:'—'}</td>
       <td${L(sfDocsT('Iqama','الإقامة'))}><div class="docs-doc"><span class="no" dir="ltr">${sfDocsEsc(r.iqama||'—')}</span>${sfDocsPerson(r)?sfDocsBadge(r.iqama_expiry,''):''}</div></td>
       <td${L('SEC-ID')}><div class="docs-doc"><span class="no" dir="ltr">${sfDocsEsc(r.sec_id_no||'—')}</span>${sfDocsPerson(r)?sfDocsBadge(r.sec_id_expiry,r.sec_id_returned_on):''}</div></td>
@@ -161,8 +161,8 @@ async function sfDocsLoad(){
       sfDb.rpc('eq_can_edit_documents'),sfDb.rpc('eq_recipient_emails')]);
     if(error)throw error;
     // People linked to an engineer account carry its reminder email (the Engineers page shows the same field).
-    const emails=new Map((mail.error?[]:mail.data||[]).map(m=>[String(m.id),m.email||'']));
-    sfDocsRows=(data||[]).map(r=>emails.has(String(r.id))?{...r,engineer:true,email:emails.get(String(r.id))}:r);sfDocsCanEdit=!edit.error&&edit.data===true;
+    const emails=new Map((mail.error?[]:mail.data||[]).map(m=>[String(m.id),m]));
+    sfDocsRows=(data||[]).map(r=>emails.has(String(r.id))?{...r,engineer:true,email:emails.get(String(r.id)).email||'',verified:emails.get(String(r.id)).verified===true}:r);sfDocsCanEdit=!edit.error&&edit.data===true;
   }catch(error){console.warn('Iqama / SEC-ID list could not be loaded',error);alert(sfDocsT('The Iqama / SEC-ID list could not be loaded. Try again.','تعذر تحميل قائمة الإقامات والبطاقات. حاول مرة أخرى.'))}
   sfDocsLoading=false;sfDocsRender();
 }
