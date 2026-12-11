@@ -14,7 +14,7 @@ function sfRelayNew(){
   const today=new Date(),p=n=>String(n).padStart(2,'0');
   sfRelay={fileName:'',settings:null,multiples:'2, 5',measured:{},touched:false,
     info:{date:`${p(today.getDate())}/${p(today.getMonth()+1)}/${today.getFullYear()}`,customer:'SEC',contractor:'',substation:'',contract:'',panel:'',bay:'',feeder:'',drawing:'',
-      tester:sfUnifiedProfile?.name||'',witness:'',witnessRole:'CSD- Engineer',auxVoltage:'',optoVoltage:'',ratedCurrent:'',frequency:'60 Hz',optos:8,outputs:8,leds:8,remarks:'',
+      tester:sfUnifiedProfile?.name||'',testerId:sfUnifiedProfile?.employee_no||'',witness:'',witnessRole:'CSD Engineer',checksDone:false,auxVoltage:'',optoVoltage:'',ratedCurrent:'',frequency:'60 Hz',optos:8,outputs:8,leds:8,remarks:'',
       equipment:{description:'CMC 356',make:'OMICRON',serial:'',calibrated:'',due:''}}};
 }
 // Settings typed by hand when the PDF is a scan: the usual four stages, to be filled in.
@@ -124,6 +124,7 @@ function sfRelayStyles(){
 #sf-relay-panel .rt-grid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--sf-muted);font-weight:600}
 #sf-relay-panel .rt-grid .wide{grid-column:1/-1}
 #sf-relay-panel .rt-fieldset{border:0;padding:0;margin:14px 0 0}#sf-relay-panel .rt-fieldset legend{font-size:12.5px;font-weight:700;color:var(--sf-navy);padding:0;margin-bottom:8px}
+#sf-relay-panel .rt-check{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:13px;cursor:pointer}#sf-relay-panel .rt-check input{width:16px;height:16px;accent-color:var(--sf-navy)}
 #sf-relay-panel .rt-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;margin-top:16px}
 #sf-relay-panel .rt-tally{font-size:13px;color:var(--sf-muted)}#sf-relay-panel .rt-tally b{color:var(--sf-text)}
 #sf-relay-panel .rt-tally .f{color:var(--sf-alert-text)}
@@ -202,12 +203,13 @@ ${s?`<div class="rt-sub">${rlEsc(RL('Measurement check (A)','اختبار الق
 <td>${sfRelayMeasure('meas.inj',null,'')}</td>${['L1','L2','L3','N'].map(p=>`<td>${sfRelayMeasure('meas.'+p,null,'')}</td>`).join('')}</tr></tbody></table></div>${sfRelaySheet(plan,results)}`:`<p class="rt-note">${rlEsc(RL('The injection points appear here after the settings.','نقاط الحقن تظهر هنا بعد الإعدادات.'))}</p>`}
 </section>
 <section class="rt-step" ${s?'':'aria-disabled="true"'}><header><b>4</b><h3>${rlEsc(RL('Report','التقرير'))}</h3><p>${rlEsc(RL('These details go in the header and first table of the Word report. You can still edit the report in Word.','هذه البيانات تظهر في رأس التقرير وأول جدول. يمكنك تعديل التقرير في Word بعد التنزيل.'))}</p></header>
-${s?`<div class="rt-grid">${sfRelayField('substation',RL('Substation','المحطة'))}${sfRelayField('customer',RL('Customer','العميل'))}${sfRelayField('contractor',RL('Contractor','المقاول'))}${sfRelayField('contract',RL('Contract no.','رقم العقد'),{ltr:true})}
+${s?`<div class="rt-grid">${sfRelayField('substation',RL('Substation','المحطة'))}${sfRelayField('customer',RL('Customer','العميل'))}${sfRelayField('contractor',RL('Main contractor','المقاول الرئيسي'))}${sfRelayField('contract',RL('Contract no.','رقم العقد'),{ltr:true})}
 ${sfRelayField('panel',RL('Panel no.','رقم اللوحة'),{ltr:true})}${sfRelayField('bay',RL('Bay','الـ Bay'),{ltr:true})}${sfRelayField('feeder',RL('Feeder','الفيدر'),{ltr:true})}${sfRelayField('drawing',RL('Drawing no.','رقم المخطط'),{ltr:true})}
-${sfRelayField('date',RL('Test date','تاريخ الاختبار'),{ltr:true})}${sfRelayField('tester',RL('Testing engineer','مهندس الاختبار'))}${sfRelayField('witness',RL('Witnessed by','الشاهد'))}${sfRelayField('witnessRole',RL('Witness role','صفة الشاهد'))}
+${sfRelayField('date',RL('Test date','تاريخ الاختبار'),{ltr:true})}${sfRelayField('tester',RL('Testing engineer','مهندس الاختبار'))}${sfRelayField('testerId',RL('Engineer ID no.','رقم المهندس'),{ltr:true})}${sfRelayField('witness',RL('Witnessed by','الشاهد'))}${sfRelayField('witnessRole',RL('Witness role','صفة الشاهد'))}
 ${sfRelayField('auxVoltage',RL('Aux. voltage','جهد التغذية'),{ltr:true})}${sfRelayField('optoVoltage',RL('Opto input voltage','جهد المداخل'),{ltr:true})}${sfRelayField('ratedCurrent',RL('Rated current In (A)','التيار المقنن In'),{ltr:true})}${sfRelayField('frequency',RL('Frequency','التردد'),{ltr:true})}
 ${sfRelayField('optos',RL('Opto inputs (rows)','عدد المداخل'),{type:'number'})}${sfRelayField('outputs',RL('Output relays (rows)','عدد المخارج'),{type:'number'})}${sfRelayField('leds',RL('LEDs (rows)','عدد اللمبات'),{type:'number'})}</div>
 <fieldset class="rt-fieldset"><legend>${rlEsc(RL('Test set','جهاز الاختبار'))}</legend><div class="rt-grid">${sfRelayField('equipment.description',RL('Model','الموديل'),{ltr:true})}${sfRelayField('equipment.make',RL('Make','الشركة'),{ltr:true})}${sfRelayField('equipment.serial',RL('Serial no.','السيريال'),{ltr:true})}${sfRelayField('equipment.calibrated',RL('Calibration date','تاريخ المعايرة'),{ltr:true})}${sfRelayField('equipment.due',RL('Calibration due','انتهاء المعايرة'),{ltr:true})}</div></fieldset>
+<label class="rt-check"><input type="checkbox" data-rt-info="checksDone" ${sfRelay.info.checksDone?'checked':''}> ${rlEsc(RL('Mechanical checks and function test done (ticks Yes in the report)','تمت الفحوص الميكانيكية واختبار الوظائف، وتُعلَّم Yes في التقرير'))}</label>
 <div class="rt-grid" style="margin-top:12px">${sfRelayField('remarks',RL('Remarks','ملاحظات'),{wide:true,area:true})}</div>
 <div class="rt-actions"><button type="button" class="btn-primary" data-rt-act="word">${rlEsc(RL('Download Word report','تنزيل تقرير Word'))}</button>
 <span class="rt-tally" role="status"><b>${pass}</b> ${rlEsc(RL('passed','مطابق'))} · <b class="${fail?'f':''}">${fail}</b> ${rlEsc(RL('failed','غير مطابق'))} · <b>${empty}</b> ${rlEsc(RL('not entered','لم يُدخل'))}</span></div>`:''}
@@ -215,10 +217,20 @@ ${sfRelayField('optos',RL('Opto inputs (rows)','عدد المداخل'),{type:'n
   if(focus){const el=panel.querySelector(`[data-rt-m="${CSS.escape(focus)}"],[data-rt-info="${CSS.escape(focus)}"]`);if(el){el.focus();if(focusSel!=null&&el.setSelectionRange&&el.type==='text')try{el.setSelectionRange(focusSel,focusSel)}catch(_){}}}
 }
 
-function sfRelayDownload(){
+// The site logo (WebP) is redrawn as PNG for the report header; the report is still made if that fails.
+let sfRelayLogoCache=null;
+async function sfRelayLogo(){
+  if(sfRelayLogoCache)return sfRelayLogoCache;
+  try{const img=new Image();img.src='skyfield-logo.webp';await img.decode();
+    const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);
+    const blob=await new Promise(r=>c.toBlob(r,'image/png'));if(!blob)return null;
+    return sfRelayLogoCache={data:new Uint8Array(await blob.arrayBuffer()),width:c.width,height:c.height};
+  }catch(error){console.warn('Relay report logo',error);return null}
+}
+async function sfRelayDownload(){
   const plan=sfRelayPlan(),results=sfRelayResults(plan),info=sfRelay.info,s=sfRelay.settings;
-  const files=SFRelay.buildDocxFiles({plan,settings:s,measured:sfRelay.measured,results:results.groups,info,fileName:sfRelay.fileName});
-  const zip=fflate.zipSync(Object.fromEntries(Object.entries(files).map(([k,v])=>[k,fflate.strToU8(v)])),{level:6});
+  const files=SFRelay.buildDocxFiles({plan,settings:s,measured:sfRelay.measured,results:results.groups,info,fileName:sfRelay.fileName,logo:await sfRelayLogo()});
+  const zip=fflate.zipSync(Object.fromEntries(Object.entries(files).map(([k,v])=>[k,v instanceof Uint8Array?v:fflate.strToU8(v)])),{level:6});
   const name=`Relay test ${[info.substation,info.panel||info.feeder,s.model].filter(Boolean).join(' ')||'MiCOM'} ${String(info.date).replace(/\//g,'-')}.docx`.replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([zip],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));a.download=name;document.body.appendChild(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
@@ -240,7 +252,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{
   const t=e.target;if(!t?.closest||!t.closest('#sf-relay-panel')||!sfRelay)return;
   if(t.dataset.rtM&&t.tagName==='INPUT'){sfRelay.measured[t.dataset.rtM]=t.value.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫','.');sfRelay.touched=true;sfRelayMarkOne(t)}
-  else if(t.dataset.rtInfo){const path=t.dataset.rtInfo.split('.'),last=path.pop(),o=path.reduce((a,k)=>a[k],sfRelay.info);o[last]=t.type==='number'?Math.max(0,Math.min(64,Number(t.value)||0)):t.value;sfRelay.touched=true}
+  else if(t.dataset.rtInfo){const path=t.dataset.rtInfo.split('.'),last=path.pop(),o=path.reduce((a,k)=>a[k],sfRelay.info);o[last]=t.type==='checkbox'?t.checked:t.type==='number'?Math.max(0,Math.min(64,Number(t.value)||0)):t.value;sfRelay.touched=true}
 });
 // Live mark for one measured value and the result of its check, without redrawing the page.
 function sfRelayMarkOne(input){
@@ -267,7 +279,7 @@ document.addEventListener('click',e=>{
   const t=e.target;if(!t?.closest)return;const a=t.closest('#sf-relay-panel [data-rt-act]');if(!a)return;
   const act=a.dataset.rtAct;
   if(act==='manual')return sfRelayManual();
-  if(act==='word')return sfRelayDownload();
+  if(act==='word')return void sfRelayDownload().catch(error=>{console.error(error);sfNotice(RL('The report could not be made: ','تعذر إنشاء التقرير: ')+(error?.message||error))});
   if(act==='reset')return void sfConfirm({title:RL('Start a new test? The values on this page will be cleared.','بدء اختبار جديد؟ ستُمسح القيم الحالية.'),ok:RL('Start new','بدء جديد'),danger:true}).then(ok=>{if(ok){sfRelayNew();sfRelayRender()}});
 });
 ['dragover','dragleave','drop'].forEach(type=>document.addEventListener(type,e=>{
