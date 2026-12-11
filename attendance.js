@@ -789,7 +789,6 @@ function engineerWarnings(m,day=today()){
  if(m.sec_card_expiry){const days=Math.round((Date.parse(m.sec_card_expiry+'T00:00:00Z')-Date.parse(day+'T00:00:00Z'))/86400000);
   if(days<0)out.push({tone:'alert',text:tr('بطاقة SEC منتهية')});else if(days<=15)out.push({tone:'alert',text:language==='en'?`SEC card expires in ${days} day${days===1?'':'s'}`:`بطاقة SEC تنتهي خلال ${days} يوم`});
   if(!m.contact_email)out.push({tone:'info',text:tr('لا يوجد بريد للتذكير')});}
- if(m.contact_email&&!m.contact_email_verified_at)out.push({tone:'info',text:tr('البريد غير مؤكد')});
  return out;
 }
 let engineerFilter='all';
