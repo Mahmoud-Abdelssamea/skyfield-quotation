@@ -38,7 +38,7 @@ function sfPurgeRestrictedLocalCache(){
 
     const scrub=(key,transform)=>{
       const raw=localStorage.getItem(key);if(raw===null)return;
-      try{localStorage.setItem(key,JSON.stringify(transform(JSON.parse(raw))))}
+      try{localStorage.setItem(key,sfCachePack(transform(sfCacheUnpack(raw))))}
       catch(error){console.warn('Restricted cache cleanup skipped for '+key,error);localStorage.removeItem(key)}
     };
     scrub('sfProjects',records=>(Array.isArray(records)?records:[]).map(project=>{
@@ -289,12 +289,12 @@ function sfWriteCloudRowsToLocal(rows,replace=true){ const sfKeep=sfUnsavedCaptu
 function sfReloadApplicationStateFromLocal(){
   // Rebuild in-memory collections after a cloud pull. Previously only
   // localStorage changed, leaving the visible UI stale until a refresh.
-  try{if(typeof savedQuotes!=='undefined')savedQuotes=JSON.parse(localStorage.getItem('sfSavedQuotations')||'[]')}catch(e){console.warn('Quotation state reload failed',e)}
-  try{if(typeof proformaInvoices!=='undefined')proformaInvoices=JSON.parse(localStorage.getItem('sfProformaInvoices')||'[]')}catch(e){console.warn('Invoice state reload failed',e)}
+  try{if(typeof savedQuotes!=='undefined')savedQuotes=sfCacheRead('sfSavedQuotations')}catch(e){console.warn('Quotation state reload failed',e)}
+  try{if(typeof proformaInvoices!=='undefined')proformaInvoices=sfCacheRead('sfProformaInvoices')}catch(e){console.warn('Invoice state reload failed',e)}
   try{if(typeof sfEngineers!=='undefined')sfEngineers=JSON.parse(localStorage.getItem('sfEngineers')||'[]')}catch(e){console.warn('Engineer state reload failed',e)}
   try{if(typeof sfDeletedDefaultEngineerIds!=='undefined')sfDeletedDefaultEngineerIds=new Set(JSON.parse(localStorage.getItem('sfDeletedDefaultEngineerIds')||'[]'))}catch(e){console.warn('Deleted engineer state reload failed',e)}
   try{if(typeof sfPayrollSheets!=='undefined')sfPayrollSheets=JSON.parse(localStorage.getItem('sfPayrollSheets')||'[]')}catch(e){console.warn('Payroll state reload failed',e)}
-  try{if(typeof projects!=='undefined')projects=JSON.parse(localStorage.getItem('sfProjects')||'[]').map(sfNormalizeProjectRecord)}
+  try{if(typeof projects!=='undefined')projects=sfCacheRead('sfProjects').map(sfNormalizeProjectRecord)}
   catch(e){console.warn('Project state reload failed',e)}
   try{updateSidebarCounts()}catch(e){}
   try{renderDashboard()}catch(e){}
@@ -385,8 +385,7 @@ async function sfHydrateQuotationsFromRemote(){
   try{
     const sfBefore=Array.isArray(savedQuotes)?savedQuotes.slice():[],since=Date.now(); const server=await sfFetchChangedRecords('quotes','sf_quote_list','sf_quote_list_by_ids',sfQuoteRecordFromRow,savedQuotes);
     const snapshots=new Map(server.map(r=>[r.id,sfQuoteSyncPayloadKey(r)]));savedQuotes=sfMergeTouched('quotes',server,savedQuotes,since,snapshots,sfQuoteSyncSnapshots);sfQuoteSyncSnapshots=snapshots;
-    const wasPaused=sfSyncPaused;sfSyncPaused=true;
-    try{localStorage.setItem('sfSavedQuotations',JSON.stringify(savedQuotes));} finally{sfSyncPaused=wasPaused;} sfKeepUnsavedRecords('quotes',sfBefore); return true; }catch(error){ console.warn('Quotation cloud list unavailable, keeping local cache.',error);
+    sfCacheWrite('sfSavedQuotations',savedQuotes); sfKeepUnsavedRecords('quotes',sfBefore); return true; }catch(error){ console.warn('Quotation cloud list unavailable, keeping local cache.',error);
     return false;
   }
 }
@@ -427,9 +426,7 @@ async function sfSyncQuoteRecordNow(rec){
     const idx=savedQuotes.findIndex(q=>q.id===updated.id);
     const pending=sfAcceptRecordReply('quotes',updated,sentKey,sfQuoteSyncPayloadKey);
     sfQuoteSyncSnapshots.set(updated.id,sfQuoteSyncPayloadKey(updated));
-    const wasPaused=sfSyncPaused;sfSyncPaused=true;
-    try{localStorage.setItem('sfSavedQuotations',JSON.stringify(savedQuotes));}
-    finally{sfSyncPaused=wasPaused;}
+    sfCacheWrite('sfSavedQuotations',savedQuotes);
     if(pending)sfScheduleSyncRetry();
     return {ok:true,remote:updated,pending};
   }catch(error){
@@ -494,11 +491,8 @@ function sfRecordSyncPayloadKey(rec){
   const {_syncRevision,_syncUpdatedAt,_syncDeletedAt,_syncState,...rest}=rec||{};
   try{return JSON.stringify(rest)}catch(error){return String(rec?.id||'')}
 }
-function sfCachePerRecordCollection(key,records){
-  const wasPaused=sfSyncPaused;sfSyncPaused=true;
-  try{localStorage.setItem(key,JSON.stringify(records||[]))}
-  finally{sfSyncPaused=wasPaused}
-}
+// Never throws: a full browser must not stop the upload that follows. False when nothing could be kept here.
+function sfCachePerRecordCollection(key,records){return sfCacheWrite(key,records||[])}
 async function sfHydrateProjectsFromRemote(){
   if(!sfDb||!sfCurrentUser)return false;
   try{
@@ -699,8 +693,7 @@ async function sfActivateUser(user){
     const legacyLocal=mayMigrateLegacy?sfCollectLocalUserData():{};
     const readLegacyRecordCache=key=>{
       if(!mayMigrateLegacy)return [];
-      try{const value=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(value)?value:[]}
-      catch(error){return []}
+      return sfCacheRead(key);
     };
     // Capture these before any account/cache cleanup. They are excluded from
     // the old blob transport and are imported additively after authentication.

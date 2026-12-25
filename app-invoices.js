@@ -145,8 +145,7 @@ function createInvoiceFromQuotation(id){
 }
 function fmtPiSAR(n){ return 'SAR '+fmtMoney(n); }
 function saveProformaStore(){
-  try{ sfCachePerRecordCollection('sfProformaInvoices',proformaInvoices); }
-  catch(e){ alert('Could not save the Proforma Invoice — browser storage is full. Remove large attachments or old records and try again.'); throw e; }
+  sfCachePerRecordCollection('sfProformaInvoices',proformaInvoices); // a full browser does not stop the upload below
   updateSidebarCounts();
   if(document.body.dataset.module==='dashboard') renderDashboard();
   return sfSyncDirtyInvoices();

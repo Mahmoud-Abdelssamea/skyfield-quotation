@@ -78,14 +78,11 @@ function projTotalCommission(p){
 }
 
 function saveProjects(){
-  try{
-    sfCachePerRecordCollection('sfProjects',projects);
-  }catch(e){
-    alert('Could not save project data in the local cache. New documents are stored in Supabase Storage; remove old legacy Base64 attachments if this continues.');
-  }
+  const stored=sfCachePerRecordCollection('sfProjects',projects);
   updateSidebarCounts();
   if(document.body.dataset.module==='dashboard') renderDashboard();
-  return sfSyncDirtyProjects();
+  const upload=sfSyncDirtyProjects();
+  return stored?upload:Promise.resolve(upload).then(result=>{sfWarnIfNowhereSaved('projects',stored);return result});
 }
 function sfProjectFilterValues(){const v=id=>(document.getElementById(id)||{value:''}).value;return{status:v('pf-status'),client:v('pf-client'),from:v('pf-from'),to:v('pf-to'),collect:v('pf-collect')}}
 function sfProjectPassesFilters(p,f){

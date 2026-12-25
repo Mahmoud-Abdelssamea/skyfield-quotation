@@ -43,8 +43,10 @@ let sfAccessDeniedMessage = '';
 // Wrap localStorage.setItem so existing application saves are mirrored to
 // the signed-in user's private cloud store without rewriting every module.
 (function(){
-  const origSetItem=localStorage.setItem.bind(localStorage);
-  localStorage.setItem=function(key,value){ origSetItem(key,value); if(!sfSyncPaused&&sfShouldSyncKey(key)){sfPendingMark(key);sfCloudPush(key);} };
+  const origSetItem=localStorage.setItem.bind(localStorage),origRemoveItem=localStorage.removeItem.bind(localStorage);
+  // Full browser: the saved copies of quotations, projects and invoices make room, one at a time (sync-safety.js).
+  const put=(key,value)=>{for(;;){try{return origSetItem(key,value)}catch(error){if(!sfIsQuotaError(error)||!sfCacheMakeRoom(origSetItem,origRemoveItem,key))throw error}}};
+  localStorage.setItem=function(key,value){ put(key,value); if(!sfSyncPaused&&sfShouldSyncKey(key)){sfPendingMark(key);sfCloudPush(key);} };
 })();
 
 // ── DATA ──────────────────────────────────────────────────────────────────────
@@ -439,11 +441,11 @@ document.addEventListener('keydown',event=>{
 // ══════════════════════════════════════════════════════════════════════════════
 // SAVED QUOTATIONS / INVOICE QUOTATIONS MODULE
 // ══════════════════════════════════════════════════════════════════════════════
-let savedQuotes = JSON.parse(localStorage.getItem('sfSavedQuotations')||'[]');
+let savedQuotes = sfCacheRead('sfSavedQuotations');
 let activeQuoteId = '';
 
 // Separate Proforma Invoice storage. Legacy records with type="invoice" remain readable in savedQuotes.
-let proformaInvoices = JSON.parse(localStorage.getItem('sfProformaInvoices')||'[]');
+let proformaInvoices = sfCacheRead('sfProformaInvoices');
 let activeProformaId = '';
 let piWorkingSource = null;
 let pendingProgressValues = null; // one-shot pre-fill for progress % inputs when editing a saved record
@@ -512,7 +514,7 @@ importSkyFieldEngineers(false);
 updatePaymentTermControls();buildCatList();buildTasks();buildEq();buildConds();buildCustomSOWList();renderQuoteAttachments();renderEngineers();renderCostLibrary();renderCostPlan();
 generateNextQuoteNumber();
 updateQuoteBadge();
-let projects = JSON.parse(localStorage.getItem('sfProjects')||'[]').map(sfNormalizeProjectRecord);
+let projects = sfCacheRead('sfProjects').map(sfNormalizeProjectRecord);
 let pmTempPOs=[], pmTempPays=[], pmTempDocs=[], pmTempComms=[];
 
 

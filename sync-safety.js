@@ -12,23 +12,111 @@
 // invalid data) are not retried: the change cannot be saved, so it is dropped with a message.
 
 const SF_UNSAVED_STORE='skyfield:unsaved';
-const SF_RECORD_KINDS={quotes:{cache:'sfSavedQuotations',list:()=>savedQuotes,set:v=>{savedQuotes=v}},
- projects:{cache:'sfProjects',list:()=>projects,set:v=>{projects=v}},
- invoices:{cache:'sfProformaInvoices',list:()=>proformaInvoices,set:v=>{proformaInvoices=v}}};
+// changed: the record differs from the last copy the server confirmed
+const SF_RECORD_KINDS={quotes:{cache:'sfSavedQuotations',list:()=>savedQuotes,set:v=>{savedQuotes=v},changed:r=>sfQuoteSyncSnapshots.get(r.id)!==sfQuoteSyncPayloadKey(r)},
+ projects:{cache:'sfProjects',list:()=>projects,set:v=>{projects=v},changed:r=>sfProjectSyncSnapshots.get(r.id)!==sfRecordSyncPayloadKey(r)},
+ invoices:{cache:'sfProformaInvoices',list:()=>proformaInvoices,set:v=>{proformaInvoices=v},changed:r=>sfInvoiceSyncSnapshots.get(r.id)!==sfRecordSyncPayloadKey(r)}};
 let sfRetryTimer=null;
+let sfUnsavedMemory=null; // the unsaved list when this browser has no room for it
+
+// ── The copy of quotations, projects and invoices kept in this browser ─────────────────────────────────
+// A browser gives the site about 5.2 million characters. The three lists reached 86% of that on 25 Dec 2026,
+// and 3 of their 4.3 million characters were the same condition texts repeated in every quotation and invoice.
+//  • sfCachePack writes each long text once and a short mark wherever it is used; sfCacheUnpack puts every text
+//    back, so the records in memory and on the server are exactly as before. A list without repeats stays plain
+//    JSON, and lists saved by an older version of the page are read as they are.
+//  • The copy only makes opening faster: the server holds every saved record. So a full browser never stops a
+//    save or a sign-in. The copy is cut down to what has not reached the server yet, and it is filled again later.
+const SF_CACHE_MARK='\uE000',SF_CACHE_MIN_TEXT=40;
+function sfCachePack(list){
+ const texts=[],index=new Map();let uses=0;
+ const records=JSON.stringify(list||[],(key,value)=>{
+  if(typeof value!=='string')return value;
+  if(value.length>=SF_CACHE_MIN_TEXT){
+   uses++;let i=index.get(value);if(i===undefined){i=texts.length;index.set(value,i);texts.push(value)}
+   return SF_CACHE_MARK+i.toString(36);
+  }
+  return value.startsWith(SF_CACHE_MARK)?SF_CACHE_MARK+'='+value:value; // a real text that starts with the mark
+ });
+ if(uses===texts.length)return JSON.stringify(list||[]);
+ return '{"packed":1,"texts":'+JSON.stringify(texts)+',"records":'+records+'}';
+}
+function sfCacheUnpack(raw){
+ const value=JSON.parse(raw||'[]');if(Array.isArray(value))return value;
+ if(!value||value.packed!==1||!Array.isArray(value.texts)||!Array.isArray(value.records))throw new Error('Unknown local list format');
+ const back=v=>{
+  if(typeof v==='string'){
+   if(!v.startsWith(SF_CACHE_MARK))return v;if(v[1]==='=')return v.slice(2);
+   const text=value.texts[parseInt(v.slice(1),36)];if(text===undefined)throw new Error('Damaged local list');return text;
+  }
+  if(Array.isArray(v)){for(let i=0;i<v.length;i++)v[i]=back(v[i])}
+  else if(v&&typeof v==='object'){for(const k of Object.keys(v))v[k]=back(v[k])}
+  return v;
+ };
+ return back(value.records);
+}
+// A copy that cannot be read counts as empty: the list comes from the server right after sign-in.
+function sfCacheRead(key){
+ try{return sfCacheUnpack(localStorage.getItem(key))}
+ catch(error){console.warn('The local copy of '+key+' could not be read; it will be downloaded again.',error);return []}
+}
+function sfIsQuotaError(error){
+ return !!error&&(error.name==='QuotaExceededError'||error.name==='NS_ERROR_DOM_QUOTA_REACHED'||(typeof error.code==='number'&&(error.code===22||error.code===1014)));
+}
+// Records that must stay in this browser: on the unsaved list, or never confirmed by the server.
+function sfCacheUnsavedOnly(kind,list){
+ const ids=sfDirtyIds(kind);
+ return (Array.isArray(list)?list:[]).filter(r=>r&&(ids.has(String(r.id))||r._syncRevision===undefined||r._syncRevision===null));
+}
+// Saves one list. Returns false when even the unsaved records did not fit; it never throws, because the upload
+// that follows is what really saves the record.
+function sfCacheWrite(key,list){
+ const kind=Object.keys(SF_RECORD_KINDS).find(k=>SF_RECORD_KINDS[k].cache===key),wasPaused=typeof sfSyncPaused!=='undefined'&&sfSyncPaused;
+ if(typeof sfSyncPaused!=='undefined')sfSyncPaused=true;
+ try{
+  try{localStorage.setItem(key,sfCachePack(list));return true}catch(error){if(!sfIsQuotaError(error))throw error}
+  const changed=(Array.isArray(list)?list:[]).filter(r=>{try{return SF_RECORD_KINDS[kind].changed(r)}catch(_){return false}});
+  for(const part of [changed,sfCacheUnsavedOnly(kind,list)]){
+   try{localStorage.setItem(key,sfCachePack(part));console.warn('Browser storage is full: only unsaved records of '+key+' are kept here.');return true}
+   catch(error){if(!sfIsQuotaError(error))throw error}
+  }
+  return false;
+ }catch(error){console.warn('The local copy of '+key+' was not saved',error);return false}
+ finally{if(typeof sfSyncPaused!=='undefined')sfSyncPaused=wasPaused}
+}
+// Makes room for another value: cuts one of the three lists down to its unsaved records, so call it again while there
+// is still no room. set/remove are the browser's own functions. Returns false when there is nothing left to cut.
+function sfCacheMakeRoom(set,remove,exceptKey){
+ for(const kind of ['invoices','quotes','projects']){
+  const key=SF_RECORD_KINDS[kind].cache;if(key===exceptKey)continue;
+  const raw=localStorage.getItem(key);if(!raw||raw.length<500)continue;
+  let keep;try{keep=sfCacheUnsavedOnly(kind,sfCacheUnpack(raw))}catch(_){keep=[]}
+  const next=keep.length?sfCachePack(keep):'';if(next.length>=raw.length)continue;
+  remove(key);if(next)set(key,next);return true;
+ }
+ return false;
+}
+// Told once per save when neither this browser nor the server has the change.
+function sfWarnIfNowhereSaved(kind,stored){
+ if(stored||!sfDirtyIds(kind).size)return false;
+ alert(sfLang('This change is not saved yet: the server did not answer and this browser is full. Keep this page open; it will try again.',
+  'لم يُحفظ هذا التعديل بعد: لم يستجب الخادم، ومساحة هذا المتصفح ممتلئة. اترك هذه الصفحة مفتوحة وستُعاد المحاولة.'));
+ sfScheduleSyncRetry();return true;
+}
 
 function sfUnsavedRead(){
- try{const v=JSON.parse(localStorage.getItem(SF_UNSAVED_STORE)||'null');if(v&&typeof v==='object')return{uid:v.uid||'',keys:Array.isArray(v.keys)?v.keys:[],quotes:v.quotes||[],projects:v.projects||[],invoices:v.invoices||[]}}catch(_){}
+ try{const v=sfUnsavedMemory?JSON.parse(JSON.stringify(sfUnsavedMemory)):JSON.parse(localStorage.getItem(SF_UNSAVED_STORE)||'null');if(v&&typeof v==='object')return{uid:v.uid||'',keys:Array.isArray(v.keys)?v.keys:[],quotes:v.quotes||[],projects:v.projects||[],invoices:v.invoices||[]}}catch(_){}
  return{uid:'',keys:[],quotes:[],projects:[],invoices:[]};
 }
 function sfUnsavedWrite(state){
  const uid=(typeof sfCurrentUser!=='undefined'&&sfCurrentUser?.id)||state.uid||'';
  // written with the original setItem path is fine: the key does not start with 'sf', so it is never synced
- localStorage.setItem(SF_UNSAVED_STORE,JSON.stringify({...state,uid}));
+ try{localStorage.setItem(SF_UNSAVED_STORE,JSON.stringify({...state,uid}));sfUnsavedMemory=null}
+ catch(error){if(!sfIsQuotaError(error))throw error;sfUnsavedMemory={...state,uid};console.warn('The unsaved list is kept in memory: this browser is full.')}
 }
 function sfUnsavedUpdate(fn){const s=sfUnsavedRead();fn(s);s.keys=[...new Set(s.keys)];['quotes','projects','invoices'].forEach(k=>s[k]=[...new Set(s[k].map(String))]);sfUnsavedWrite(s)}
 // A different account on this browser: its unsaved list does not apply.
-function sfUnsavedAdopt(userId){const s=sfUnsavedRead();if(s.uid&&s.uid!==userId){localStorage.removeItem(SF_UNSAVED_STORE)}}
+function sfUnsavedAdopt(userId){const s=sfUnsavedRead();if(s.uid&&s.uid!==userId){sfUnsavedMemory=null;localStorage.removeItem(SF_UNSAVED_STORE)}}
 function sfPendingMark(key){sfUnsavedUpdate(s=>s.keys.push(key))}
 function sfPendingClear(key){sfUnsavedUpdate(s=>{s.keys=s.keys.filter(k=>k!==key)})}
 function sfPendingKeys(){return sfUnsavedRead().keys}
@@ -37,9 +125,10 @@ function sfDirtyIds(kind){return new Set(sfUnsavedRead()[kind]||[])}
 function sfUnsavedCount(){const s=sfUnsavedRead();return s.keys.length+s.quotes.length+s.projects.length+s.invoices.length}
 
 // Network trouble is retried; a refusal from the database (permission, invalid data, raised error) is not.
+// Database codes have five characters: a full browser reports the bare number 22 and is not a refusal.
 function sfIsPermanentSyncError(error){
  const code=String(error?.code||'');
- return /^(42|22|23|P0)/.test(code);
+ return /^(42|22|23|P0)[0-9A-Z]{3}$/i.test(code);
 }
 function sfShowUnsavedStatus(failed){
  const n=sfUnsavedCount();
@@ -105,7 +194,7 @@ function sfUnsavedCaptureLocal(){
  s.keys.forEach(k=>{const v=localStorage.getItem(k);if(v!==null)keys[k]=v});
  Object.entries(SF_RECORD_KINDS).forEach(([kind,cfg])=>{
   const ids=new Set(s[kind]);if(!ids.size)return;
-  let list=[];try{list=JSON.parse(localStorage.getItem(cfg.cache)||'[]')}catch(_){}
+  let list=sfCacheRead(cfg.cache);
   try{const mem=cfg.list();if(Array.isArray(mem)&&mem.length)list=mem}catch(_){}
   records[kind]=(Array.isArray(list)?list:[]).filter(r=>r&&ids.has(String(r.id))).map(r=>JSON.parse(JSON.stringify(r)));
  });
@@ -118,10 +207,9 @@ function sfUnsavedRestoreLocal(captured){
   Object.entries(captured.keys||{}).forEach(([k,v])=>localStorage.setItem(k,v));
   Object.entries(captured.records||{}).forEach(([kind,recs])=>{
    if(!recs.length)return;const cfg=SF_RECORD_KINDS[kind];
-   let list=[];try{list=JSON.parse(localStorage.getItem(cfg.cache)||'[]')}catch(_){}
-   if(!Array.isArray(list))list=[];
+   const list=sfCacheRead(cfg.cache);
    recs.forEach(r=>{const i=list.findIndex(x=>x&&String(x.id)===String(r.id));if(i>=0)list[i]=r;else list.unshift(r)});
-   localStorage.setItem(cfg.cache,JSON.stringify(list));
+   sfCacheWrite(cfg.cache,list);
   });
  }finally{sfSyncPaused=wasPaused}
 }
@@ -131,7 +219,7 @@ function sfKeepUnsavedRecords(kind,localBefore){
  const ids=sfDirtyIds(kind);if(!ids.size||!Array.isArray(localBefore))return 0;
  const cfg=SF_RECORD_KINDS[kind],list=cfg.list();let kept=0;
  localBefore.filter(r=>r&&ids.has(String(r.id))).forEach(r=>{const i=list.findIndex(x=>String(x.id)===String(r.id));if(i>=0)list[i]=r;else list.unshift(r);kept++});
- if(kept){const wasPaused=sfSyncPaused;sfSyncPaused=true;try{localStorage.setItem(cfg.cache,JSON.stringify(list))}finally{sfSyncPaused=wasPaused}}
+ if(kept)sfCacheWrite(cfg.cache,list);
  return kept;
 }
 // Records saved or deleted on this page while a list download was in flight: for those the download is older,

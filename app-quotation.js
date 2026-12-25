@@ -1285,17 +1285,13 @@ function closeExport(){ const el=document.getElementById('export-preview'); el.s
 
 function quoteFmtSAR(n){ return 'SAR '+fmtN(parseFloat(n)||0); }
 async function saveSavedQuotes(){
-  try{
-    localStorage.setItem('sfSavedQuotations', JSON.stringify(savedQuotes));
-  }catch(e){
-    alert('Could not save the quotation — storage is full. Please delete some old saved quotations and try again.');
-  }
+  const stored=sfCacheWrite('sfSavedQuotations',savedQuotes);
   updateQuoteBadge(); updateSidebarCounts();
   if(document.body.dataset.module==='dashboard') renderDashboard();
   // Pushes only quotations whose content actually changed, each with its own
   // revision check, instead of overwriting the whole shared list — this is
   // what stops one person's save from deleting another person's new quote.
-  return sfSyncDirtyQuotes();
+  const result=await sfSyncDirtyQuotes();sfWarnIfNowhereSaved('quotes',stored);return result;
 }
 function updateQuoteBadge(){ const b=document.getElementById('tab-quote-badge'); if(b)b.textContent=savedQuotes.length; }
 function getExportOptionSnapshot(){
