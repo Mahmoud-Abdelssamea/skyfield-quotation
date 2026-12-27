@@ -1045,8 +1045,8 @@ function proformaArabicEdit(){
 async function proformaSaveArabic(id,entries){
   const pi=proformaInvoices.find(p=>p.id===id);if(!pi)return true;
   const map=proformaArabicMap(pi);entries.forEach(([key,value])=>{const ar=String(value||'').trim();if(ar)map.set(key,ar);else map.delete(key)});
-  const next=[...map].map(([en,ar])=>({en,ar}));
-  if(JSON.stringify(next)!==JSON.stringify(pi.arabicItems||[])){
+  const list=m=>[...m].map(([en,ar])=>({en,ar})),next=list(map);
+  if(JSON.stringify(next)!==JSON.stringify(list(proformaArabicMap(pi)))){ // the server returns the two fields in another order
     if(next.length)pi.arabicItems=next;else delete pi.arabicItems;
     pi.updatedAt=new Date().toISOString();
     const result=await saveProformaStore(),redraw=()=>{if(activeProformaId===id&&document.getElementById('proforma-preview').classList.contains('print-active'))previewProforma(id)};
