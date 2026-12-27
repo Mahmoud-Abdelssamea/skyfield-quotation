@@ -736,6 +736,7 @@ async function saveProformaNow(openPreview){
   // The number is reserved only once the form is complete, so a failed check or a closed dialog skips no number.
   if(autoNumber()){const reserved=await nextProformaNumber(true);if(left())return;piNoEl.value=reserved}
   const old=existingId?proformaInvoices.find(p=>p.id===existingId):null; // read after the waits: a background save may have replaced it
+  const arabicItems=old?old.arabicItems:proformaCarriedArabic(calc.lineItems); // the Arabic of the items, see proformaArabicEdit
   const rec={
     id:existingId||('pi_'+Date.now()),type:'proforma',number:document.getElementById('pi-number').value.trim(),issueDate:document.getElementById('pi-date').value,
     clientName:document.getElementById('pi-client').value.trim(),clientAddress:document.getElementById('pi-client-address').value.trim(),clientVat:document.getElementById('pi-client-vat').value.trim(),
@@ -744,7 +745,7 @@ async function saveProformaNow(openPreview){
     poRef:document.getElementById('pi-po-ref').value.trim(),paymentDescription:document.getElementById('pi-payment-desc').value.trim(),notes:document.getElementById('pi-notes').value.trim(),
     basis:opts.basis,percentage:opts.percentage,fixedAmount:opts.fixedAmount,fixedMode:opts.fixedMode,includeOptional:opts.includeOptional,
     sourceQuoteId:src.id||old?.sourceQuoteId||'',sourceQuotation:src.number||old?.sourceQuotation||'',projectId:src.projectId||old?.projectId||'',quoteSnapshot:deepClone(src.snapshot||src.quoteSnapshot||{}),
-    lineItems:calc.lineItems,totals:calc,
+    lineItems:calc.lineItems,totals:calc,...(arabicItems?.length?{arabicItems}:{}),
     removedItems:opts.basis==='progress'?[...(opts.removedKeys||[])]:[],
     extraItems:opts.basis==='progress'?(opts.extraItems||[]).map(e=>({description:String(e.description||'').trim(),qty:parseFloat(e.qty)||0,unit:String(e.unit||'').trim()||'EA',unitPrice:parseFloat(e.unitPrice)||0})):[],
     itemsProgress:opts.basis==='progress'?calc.lineItems.filter(li=>!li.extra).map(li=>({itemId:li.itemId||'',key:progressItemKey(li),legacyKey:progressLegacyKey(li),description:li.description,priorPct:li.priorPct,currentPct:li.currentPct,deltaPct:li.deltaPct,
@@ -975,6 +976,87 @@ function proformaUnitAr(unit){
   const u=String(unit||'EA').trim(),ar={ea:'عدد',lot:'مقطوعية',day:'يوم',days:'يوم','man-day':'يوم عمل',week:'أسبوع',month:'شهر',hour:'ساعة',panel:'لوحة',panels:'لوحة',cable:'كابل',joint:'وصلة',engineer:'مهندس'}[u.toLowerCase()];
   return ar||u;
 }
+// ── Arabic texts of the items ──
+// Descriptions, specifications and remarks are typed once, in the quotation's language. For the Arabic paper their Arabic is
+// kept on the invoice (arabicItems: [{en, ar}]) and belongs to the text itself: when the English text changes, the old Arabic
+// is not used. Nothing else of the invoice changes, so it can be written on an issued or an already followed invoice too.
+function proformaTextKey(text){return String(text||'').replace(/\s+/g,' ').trim()}
+function proformaDisplayItems(pi,resolved=resolvedProformaCalculation(pi)){return(pi.basis==='percentage'||!(pi.lineItems||[]).length)?(resolved.lineItems||[]):(pi.lineItems||[])}
+function proformaArabicMap(pi){
+  return new Map((Array.isArray(pi?.arabicItems)?pi.arabicItems:[]).map(x=>[proformaTextKey(x?.en),String(x?.ar||'').trim()]).filter(([en,ar])=>en&&ar));
+}
+// The texts that need Arabic, each once: not what is already in Arabic, a number or a code without letters, or what the website translates itself.
+function proformaItemTexts(items){
+  const seen=new Set(),out=[];
+  (items||[]).forEach((x,i)=>['description','specification','remark'].forEach(kind=>{
+    const key=proformaTextKey(x[kind]);if(!key||seen.has(key)||/[\u0600-\u06FF]/.test(key)||!/[A-Za-z]/.test(key)||(kind==='remark'&&key==='Equipment Rental'))return;
+    seen.add(key);out.push({key,kind,item:i,sn:String(x.sn||i+1),text:String(x[kind]).trim()});
+  }));
+  return out;
+}
+// Arabic already written for the same text on other invoices (the one changed last wins).
+function proformaKnownArabic(exceptId){
+  const known=new Map();
+  proformaInvoices.filter(p=>p&&p.id!==exceptId&&p.arabicItems).sort((a,b)=>String(a.updatedAt||'').localeCompare(String(b.updatedAt||''))).forEach(p=>proformaArabicMap(p).forEach((ar,en)=>known.set(en,ar)));
+  return known;
+}
+// A new invoice (the next month of the same quotation) starts with the Arabic already written for the same texts.
+function proformaCarriedArabic(items){
+  const known=proformaKnownArabic('');
+  return proformaItemTexts(items).filter(t=>known.has(t.key)).map(t=>({en:t.key,ar:known.get(t.key)}));
+}
+function proformaRenderArabicBar(pi,items,arabic,ar){
+  const bar=document.getElementById('pi-arabic');if(!bar)return;
+  const texts=ar?proformaItemTexts(items):[],done=texts.filter(t=>arabic.has(t.key)).length;
+  bar.hidden=!texts.length;bar.dir=sfUiLanguage==='ar'?'rtl':'ltr';
+  bar.innerHTML=!texts.length?'':`<span>${done===texts.length?sfLang('All item texts have Arabic.','كل نصوص البنود لها ترجمة عربية.')
+    :done?sfLang(`Item texts with Arabic: ${done} of ${texts.length}. The rest print as typed.`,`نصوص البنود المكتوبة بالعربية: ${done} من ${texts.length}. الباقي يُطبع كما كُتب.`)
+    :sfLang('Item texts print as typed, in English.','نصوص البنود تُطبع كما كُتبت بالإنجليزية.')}</span><button type="button" onclick="proformaArabicEdit()">${done?sfLang('Edit Arabic texts','تعديل النصوص العربية'):sfLang('Add Arabic texts','إضافة النصوص العربية')}</button>`;
+}
+function proformaArabicEdit(){
+  const pi=proformaInvoices.find(p=>p.id===activeProformaId);if(!pi||document.querySelector('dialog.pi-arabic-dialog'))return;
+  const texts=proformaItemTexts(proformaDisplayItems(pi)),own=proformaArabicMap(pi),known=proformaKnownArabic(pi.id),kinds={description:sfLang('Description','الوصف'),specification:sfLang('Specification','المواصفات'),remark:sfLang('Remark','ملاحظات')};
+  if(!texts.length)return;
+  const dlg=document.createElement('dialog');dlg.className='sf-dialog pi-texts pi-arabic-dialog';dlg.dir=sfUiLanguage==='ar'?'rtl':'ltr';
+  dlg.setAttribute('aria-labelledby','pi-arabic-title');
+  dlg.innerHTML=`<form method="dialog" class="sf-dialog-form" novalidate>
+    <h3 id="pi-arabic-title">${sfLang('Arabic texts of the items','النصوص العربية للبنود')}</h3>
+    <p class="sf-dialog-note">${sfLang('Used on the Arabic invoice only. An empty box prints the text as typed. Amounts do not change.','تظهر في الفاتورة العربية فقط. الخانة الفارغة يُطبع نصها كما كُتب. المبالغ لا تتغير.')}</p>
+    ${texts.map((t,i)=>{const suggested=!own.has(t.key)&&known.has(t.key);return `${i&&texts[i-1].item===t.item?'':`<h4>${sfLang('Item','البند')} ${escHtml(t.sn)}</h4>`}<label><span>${kinds[t.kind]}</span><bdi dir="auto">${multilineHtml(t.text)}</bdi><textarea dir="rtl" lang="ar" maxlength="600" rows="${t.text.length>70?3:2}">${escHtml(own.get(t.key)||known.get(t.key)||'')}</textarea>${suggested?`<small>${sfLang('From another invoice. Check it before saving.','من فاتورة أخرى. راجعه قبل الحفظ.')}</small>`:''}</label>`}).join('')}
+    <div class="sf-dialog-actions"><button type="button" class="btn-outline" data-dlg-cancel>${sfLang('Cancel','إلغاء')}</button><button type="submit" class="btn-primary">${sfLang('Save Arabic texts','حفظ النصوص العربية')}</button></div>
+  </form>`;
+  const boxes=[...dlg.querySelectorAll('textarea')],start=boxes.map(b=>b.value),save=dlg.querySelector('[type=submit]');
+  const close=()=>{try{dlg.close()}catch(_){}dlg.remove()};
+  const cancel=async()=>{
+    if(boxes.some((b,i)=>b.value!==start[i])&&!(await sfConfirm({title:sfLang('Close without saving?','إغلاق بدون حفظ؟'),message:sfLang('The Arabic you typed will be lost.','سيُفقد النص العربي الذي كتبته.'),ok:sfLang('Close without saving','إغلاق بدون حفظ'),cancel:sfLang('Keep writing','متابعة الكتابة'),danger:true})))return;
+    close();
+  };
+  dlg.addEventListener('cancel',e=>{e.preventDefault();cancel()});
+  dlg.querySelector('[data-dlg-cancel]').onclick=cancel;
+  dlg.querySelector('form').onsubmit=async e=>{
+    e.preventDefault();if(save.disabled)return;save.disabled=true;
+    try{if(await proformaSaveArabic(pi.id,texts.map((t,i)=>[t.key,boxes[i].value])))close()}finally{save.disabled=false}
+  };
+  document.body.appendChild(dlg);if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','');
+  setTimeout(()=>(boxes.find(b=>!b.value)||boxes[0]).focus(),30);
+}
+// True when the window can close. After "changed by someone else" the newer invoice is loaded and the window stays open with
+// what was typed: saving again puts it on that newer invoice.
+async function proformaSaveArabic(id,entries){
+  const pi=proformaInvoices.find(p=>p.id===id);if(!pi)return true;
+  const map=proformaArabicMap(pi);entries.forEach(([key,value])=>{const ar=String(value||'').trim();if(ar)map.set(key,ar);else map.delete(key)});
+  const next=[...map].map(([en,ar])=>({en,ar}));
+  if(JSON.stringify(next)!==JSON.stringify(pi.arabicItems||[])){
+    if(next.length)pi.arabicItems=next;else delete pi.arabicItems;
+    pi.updatedAt=new Date().toISOString();
+    const result=await saveProformaStore(),redraw=()=>{if(activeProformaId===id&&document.getElementById('proforma-preview').classList.contains('print-active'))previewProforma(id)};
+    if(result.conflicts.some(item=>item.id===id)){if(proformaInvoices.some(p=>p.id===id)){redraw();return false}closeProformaPreview();return true}
+    redraw();
+    const failed=result.errors.find(item=>item.id===id);
+    if(failed&&!result.nowhere)sfTellUnsent(['Arabic texts of '+pi.number,'النصوص العربية للفاتورة '+pi.number],failed.error);
+  }
+  return true;
+}
 function previewProforma(id){
   const pi=proformaInvoices.find(p=>p.id===id);if(!pi)return;activeProformaId=id;
   const lang=sfInvoicePrintLang(),ar=lang==='ar',L=proformaDocText(lang);
@@ -982,10 +1064,10 @@ function previewProforma(id){
   const row=ar?(label,value)=>value?`<div class="pi-info-row"><div class="key">${label}</div><div class="value"><bdi>${escHtml(String(value))}</bdi></div></div>`:'':infoRow;
   const typed=v=>ar?`<bdi>${escHtml(v)}</bdi>`:escHtml(v),own=ar?' dir="auto"':'',amount=n=>ar?`<bdi dir="ltr">${fmtMoney(n)}</bdi> ريال`:fmtPiSAR(n);
   const wholeRef=h=>h.replace(/ رقم ([^\s<]+)(?=<\/bdi>)/,' رقم <span style="white-space:nowrap">$1</span>'); // the quotation number is not split over two lines
-  const unit=u=>ar?typed(proformaUnitAr(u)):escHtml(u||'EA'),remark=v=>ar&&v==='Equipment Rental'?'تأجير أجهزة':multilineHtml(v);
+  const unit=u=>ar?typed(proformaUnitAr(u)):escHtml(u||'EA'),arabic=proformaArabicMap(pi),itemText=v=>multilineHtml(ar&&arabic.get(proformaTextKey(v))||v),remark=v=>ar&&v==='Equipment Rental'?'تأجير أجهزة':itemText(v);
   const c=proformaCompanySettings,logo=document.querySelector('.logo-wrap img')?.src||'';
   const resolved=resolvedProformaCalculation(pi);
-  const displayItems=(pi.basis==='percentage'||!(pi.lineItems||[]).length)?(resolved.lineItems||[]):(pi.lineItems||[]);
+  const displayItems=proformaDisplayItems(pi,resolved);
   const hasSpec=displayItems.some(x=>x.specification),hasRemark=displayItems.some(x=>x.remark);
   // A column only appears if at least one line item still shows it; individual cells are blanked
   // for items whose own toggle was off in the source quotation (e.g. a hidden Qty or Cost column).
@@ -995,8 +1077,8 @@ function previewProforma(id){
   const isProgress=pi.basis==='progress';
   const rows=displayItems.map((x,i)=>`<tr>
     <td class="center" style="width:5%">${escHtml(x.sn||String(i+1))}</td>
-    <td${own}>${multilineHtml(x.description)}</td>
-    ${hasSpec?`<td${own}>${multilineHtml(x.specification)}</td>`:''}
+    <td${own}>${itemText(x.description)}</td>
+    ${hasSpec?`<td${own}>${itemText(x.specification)}</td>`:''}
     ${hasRemark?`<td${own}>${remark(x.remark)}</td>`:''}
     ${hasQtyCol?`<td class="center" style="width:6%">${x.showQty!==false?fmtMoney(x.qty).replace('.00',''):''}</td><td class="center" style="width:7%">${x.showQty!==false?unit(x.unit):''}</td>`:''}
     ${hasPriceCol?`<td class="num" style="width:12%">${x.showUnitPrice!==false?fmtMoney(isProgress?(x.contractLineTotal||x.baseLineTotal||0):x.unitPrice):''}</td>`:''}
@@ -1014,6 +1096,7 @@ function previewProforma(id){
   const t=resolved;
   const doc=document.getElementById('pi-preview-doc');doc.dir=ar?'rtl':'ltr';doc.lang=lang;
   document.querySelectorAll('[data-pi-lang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.piLang===lang)));
+  proformaRenderArabicBar(pi,displayItems,arabic,ar);
   doc.innerHTML=`
     <div class="pi-doc-header"><div class="pi-doc-logo"><img src="${logo}"></div><div class="pi-doc-title"><div class="ar">فاتورة مبدئية</div>${ar?'<div class="warning">هذه فاتورة مبدئية وليست فاتورة ضريبية.</div>':'<div class="en">PROFORMA INVOICE</div><div class="warning">This document is a Proforma Invoice and not a Tax Invoice.<br><span dir="rtl">هذه فاتورة مبدئية وليست فاتورة ضريبية.</span></div>'}</div></div>
     <div class="pi-doc-body">

@@ -524,7 +524,7 @@
       display: block !important; position: static !important; background: none !important;
       padding: 0 !important; overflow: visible !important; height: auto !important; inset: auto !important;
     }
-    .preview-close, .preview-actions, .preview-language-toggle, .pi-lang { display: none !important; }
+    .preview-close, .preview-actions, .preview-language-toggle, .pi-lang, .pi-arabic { display: none !important; }
     .preview-doc {
       box-shadow: none !important; border-radius: 0 !important; max-width: 100% !important;
       margin: 0 !important; overflow: visible !important;
@@ -733,6 +733,20 @@
   .pi-lang button { min-height:40px;min-width:84px;padding:6px 16px;border:0;border-radius:20px;background:transparent;color:var(--white);font:inherit;font-size:13px;font-weight:700;cursor:pointer; }
   .pi-lang button[aria-pressed=true] { background:var(--orange);color:#fff; }
   .pi-lang button:focus-visible { outline:3px solid var(--gold);outline-offset:2px; }
+  /* The Arabic of the items: how much is written, and the window to write it. */
+  .pi-arabic { display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;max-width:900px;margin:0 auto 12px;padding:8px 14px;border-radius:8px;background:#fff;color:var(--navy);font-size:13px;font-weight:600;line-height:1.5; }
+  .pi-arabic[hidden] { display:none; }
+  .pi-arabic button { min-height:40px;padding:6px 16px;border:1px solid var(--orange);border-radius:8px;background:var(--orange-light);color:var(--orange-dark);font:inherit;font-weight:700;cursor:pointer; }
+  .pi-arabic button:focus-visible { outline:3px solid var(--gold);outline-offset:2px; }
+  .sf-dialog.pi-arabic-dialog { width:min(780px,calc(100vw - 24px)); }
+  .sf-dialog.pi-arabic-dialog h4 { margin:6px 0 0;padding-top:12px;border-top:1px solid var(--gray-200);font-size:14px;color:var(--navy); }
+  .sf-dialog.pi-arabic-dialog label { display:grid;grid-template-columns:88px minmax(0,1fr) minmax(0,1.3fr);gap:4px 12px;align-items:start; }
+  .sf-dialog.pi-arabic-dialog label bdi { font-size:13px;font-weight:500;color:var(--navy);line-height:1.5;overflow-wrap:anywhere; }
+  .sf-dialog.pi-arabic-dialog textarea { padding:8px 10px;border:1px solid var(--gray-200);border-radius:8px;font:inherit;font-size:14px;font-weight:500;line-height:1.5;color:var(--navy);background:#fff;resize:vertical; }
+  .sf-dialog.pi-arabic-dialog textarea:focus { outline:2px solid var(--orange);outline-offset:0;border-color:var(--orange); }
+  .sf-dialog.pi-arabic-dialog small { grid-column:3;font-weight:500;color:var(--gray-500); }
+  .sf-dialog.pi-arabic-dialog .sf-dialog-actions { position:sticky;bottom:0;margin:4px -20px -20px;padding:12px 20px;background:#fff;border-top:1px solid var(--gray-200); }
+  @media(max-width:600px){.sf-dialog.pi-arabic-dialog label{grid-template-columns:minmax(0,1fr)}.sf-dialog.pi-arabic-dialog small{grid-column:1}}
   .pi-doc-header { display:flex;justify-content:space-between;gap:20px;align-items:flex-start;padding:22px 28px 16px;border-bottom:5px solid var(--orange); }
   .pi-doc-logo img { max-width:250px;height:62px;object-fit:contain;object-position:left center; }
   .pi-doc-title { text-align:right; }

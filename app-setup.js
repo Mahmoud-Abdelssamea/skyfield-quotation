@@ -426,7 +426,7 @@ let sfUiObserver=null;
 let sfUiMutationGuard=false;
 const sfUiOriginalText=new WeakMap();
 const sfUiOriginalAttrs=new WeakMap();
-const SF_UI_EXCLUDE_SELECTOR='.sf-language-switcher,#preview-doc,#pi-preview-doc,.pi-lang,.pi-page,.po-doc,script,style';
+const SF_UI_EXCLUDE_SELECTOR='.sf-language-switcher,#preview-doc,#pi-preview-doc,.pi-lang,.pi-texts,.pi-page,.po-doc,script,style';
 
 const SF_COMPANY_CONDITION_DEFAULTS_KEY='sfCompanyConditionDefaultsV1';
 
