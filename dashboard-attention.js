@@ -53,6 +53,8 @@ function attendanceItems(d){
   out.push({sev:d.secCards.some(c=>c.days<=10)?'high':'mid',title:L(`${n} SEC ID card${n>1?'s':''} expiring within 15 days`,`${n} بطاقة SEC تنتهي خلال 15 يومًا`),detail:L('Remind them to send the card to the Qassim office:','ذكّرهم بإرسال البطاقة إلى مكتب القصيم:')+peopleHtml(d.secCards),go:'documents',btn:L('Open Iqama & SEC-ID','فتح الإقامات والبطاقات')});}
  if(d.iqamas&&d.iqamas.length){const n=d.iqamas.length;
   out.push({sev:d.iqamas.some(c=>c.days<=7)?'high':'mid',title:L(`${n} Iqama${n>1?'s':''} expiring within 45 days`,`${n} إقامة تنتهي خلال 45 يومًا`),detail:L('Start the renewal for:','ابدأ إجراءات التجديد لـ:')+peopleHtml(d.iqamas),go:'documents',btn:L('Open Iqama & SEC-ID','فتح الإقامات والبطاقات')});}
+ if(d.calibration&&d.calibration.length){const n=d.calibration.length,late=d.calibration.some(c=>c.days<0);
+  out.push({sev:d.calibration.some(c=>c.days<=7)?'high':'mid',title:late?L(`${n} device${n>1?'s':''} with calibration expired or expiring within 30 days`,`${n} جهاز معايرته منتهية أو تنتهي خلال 30 يومًا`):L(`${n} device${n>1?'s':''} with calibration expiring within 30 days`,`${n} جهاز تنتهي معايرته خلال 30 يومًا`),detail:L('Send them for calibration, or update the date if it is already done:','أرسلها إلى المعايرة، أو حدّث التاريخ إن تمت معايرتها:')+peopleHtml(d.calibration.map(c=>({name:`${c.device} – ${c.holder||L('Warehouse','المستودع')}`,days:c.days}))),go:'devices-calibration',btn:L('Open calibration','فتح المعايرة')});}
  if(d.library&&d.library.length){const n=d.library.length;
   out.push({sev:d.library.some(c=>c.days<=7)?"high":"mid",title:L(`${n} document${n>1?"s":""} expiring within 30 days`,`${n} مستند ينتهي خلال 30 يومًا`),detail:L("Renew and upload the new copy:","جدّدها وارفع النسخة الجديدة:")+peopleHtml(d.library),go:"library",btn:L("Open documents library","فتح مكتبة المستندات")});}
  if(d.noLocation&&d.noLocation.length)out.push({sev:'high',title:L(`${d.noLocation.length} project${d.noLocation.length>1?'s':''} without a location`,`${d.noLocation.length} مشروع بلا موقع`),detail:L('Engineers cannot record site days on: ','لا يستطيع المهندسون تسجيل أيام موقع على: ')+names(d.noLocation),go:'attendancesettings',btn:L('Set location','تحديد الموقع')});
@@ -82,6 +84,13 @@ async function loadAttendance(){
   const people=await all(sfDb.from('eq_recipients').select('name,iqama_expiry').not('iqama_expiry','is',null).lte('iqama_expiry',limit).order('iqama_expiry'));
   iqamas=people.map(c=>({name:c.name,days:daysUntil(c.iqama_expiry)})).filter(c=>c.days!==null&&c.days<=45);
  }catch(_){}
+ let calibration=null;
+ try{ // devices that need calibration, with who holds them now; the ones already at the lab or out of service are left out
+  const limit=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+  const rows=await all(sfDb.from('eq_devices').select('device_code,name,holder,status,calibration_expiry').eq('calibration_required',true).not('calibration_expiry','is',null).lte('calibration_expiry',limit).order('calibration_expiry'));
+  calibration=rows.filter(r=>!['في الصيانة','تحت الصيانة','خارج الخدمة','مباع'].includes(r.status))
+   .map(r=>({device:`${r.device_code} ${r.name}`,holder:r.holder==='مدير المخزن (صالح)'?'':r.holder,days:daysUntil(r.calibration_expiry)})).filter(c=>c.days!==null&&c.days<=30);
+ }catch(_){}
  let library=null;
  try{ // documents library (2026-11-09-documents-library.sql): other papers expiring within 30 days; Iqama and SEC-ID are above
   const limit=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
@@ -95,7 +104,7 @@ async function loadAttendance(){
   const {data,error}=await sfDb.rpc('sf_leave_waiting');if(!error)leave=data;
  }catch(_){}
  return{leave,periods:new Set(records.map(r=>r.user_id+'|'+(r.period_id||r.day))).size,days:records.length,engineers:new Set(records.map(r=>r.user_id)).size,months:months.length,oldestMonth:months[0]||'',
-  pendingExp:pendingExp.length,pendingAmt:sum(pendingExp),unsettled:unsettled.length,unsettledAmt:sum(unsettled),noLocation,secCards,iqamas,library};
+  pendingExp:pendingExp.length,pendingAmt:sum(pendingExp),unsettled:unsettled.length,unsettledAmt:sum(unsettled),noLocation,secCards,iqamas,calibration,library};
 }
 function draw(){
  const root=document.getElementById('dash-attention');if(!root)return;

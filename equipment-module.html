@@ -406,6 +406,9 @@ body:not(.role-admin) .admin-only{display:none!important}
 .srch-item:last-child{border-bottom:none;}
 .srch-item:hover,.srch-item.active{background:var(--light);color:var(--accent);font-weight:600;}
 .srch-item.unavail{color:#999;}
+.srch-item .badge{margin-inline-start:6px;white-space:nowrap}
+.dev-cal{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:11px;color:var(--muted)}
+.dev-cal[hidden]{display:none}
 .srch-empty{padding:12px 14px;color:#aaa;font-size:13px;text-align:center;}
 
 /* ── V2 dashboard & calibration ────────────────────────────── */
@@ -1377,6 +1380,7 @@ const AR_TO_EN=Object.freeze({"وضع المعاينة: التسجيل ما زا
   "خلال 30 يومًا":"Within 30 days",
   "سارية":"Valid",
   "بيانات ناقصة":"Missing data",
+  "بلا تاريخ انتهاء":"No expiry date",
   "لا تتطلب معايرة":"Calibration not required",
   "قالب المواصفات والمعايرة":"Specifications and calibration template",
   "استيراد التحديثات":"Import updates",
@@ -1740,6 +1744,7 @@ function translateRuntimeText(value){
     [/^متوقع: (.+)$/,(_,d)=>`Expected: ${d}`],
     [/^سُلّمت (.+)$/,(_,d)=>`Handed in ${d}`],
     [/^سارية حتى (.+)$/,(_,d)=>`Valid until ${d}`],
+    [/^تنتهي في (.+)، قبل تاريخ الرجوع المتوقع$/,(_,d)=>`expires on ${d}, before the expected return date`],
     [/^تاريخ انتهاء الإقامة الجديد — (.+) \(YYYY-MM-DD\):$/,(_,n)=>`New Iqama expiry date — ${n} (YYYY-MM-DD):`],
     [/^تاريخ انتهاء بطاقة SEC-ID الجديدة — (.+) \(YYYY-MM-DD\):$/,(_,n)=>`New SEC-ID card expiry date — ${n} (YYYY-MM-DD):`],
     [/^تاريخ تسليم بطاقة SEC-ID لشركة الكهرباء — (.+) \(YYYY-MM-DD\):$/,(_,n)=>`Date the SEC-ID card was handed back to the electricity company — ${n} (YYYY-MM-DD):`],
@@ -1750,7 +1755,7 @@ function translateRuntimeText(value){
     [/^متبقي يومان$/,()=>`2 days remaining`],
     [/^منتهية منذ (\d+) (?:يوم|أيام|يومًا)$/,(_,n)=>`Expired ${n} days ago`],
     [/^منتهية منذ يوم واحد$/,()=>`Expired 1 day ago`],
-    [/^منتهية منذ يومان$/,()=>`Expired 2 days ago`],
+    [/^منتهية منذ يومين$/,()=>`Expired 2 days ago`],
     [/^تم حفظ السجل (.+) في Supabase$/,(_,id)=>`Record ${id} saved to Supabase`],
     [/^تم حفظ التعديلات على (.+)$/,(_,id)=>`Changes saved for ${id}`],
     [/^تم تعديل الجهاز (.+) وحفظه في Supabase$/,(_,id)=>`Device ${id} updated and saved to Supabase`],
@@ -1875,7 +1880,7 @@ function toggleLanguage(){setLanguage(CURRENT_LANG==='ar'?'en':'ar');}
 function eqDialogs(){try{return window.parent!==window&&typeof window.parent.sfConfirm==='function'?window.parent:null}catch(e){return null}}
 const eqLang=(ar,en)=>CURRENT_LANG==='en'?en:ar;
 // {ok, cancel, danger} name the buttons; a destructive action gets a red button with the focus on Cancel.
-function localizedConfirm(message,options={}){const title=translateRuntimeText(message),host=eqDialogs();return host?host.sfConfirm({...options,title}):Promise.resolve(confirm(title));}
+function localizedConfirm(message,options={}){const title=translateRuntimeText(message),host=eqDialogs();return host?host.sfConfirm({...options,title}):Promise.resolve(confirm(options.message?title+'\n\n'+options.message:title));}
 // fields: [{name, label, type:'text'|'date', value, required, max}] → {name: value} (trimmed), or null when cancelled.
 function localizedForm(title,fields,options={}){
   const host=eqDialogs();if(host)return host.sfAskForm({...options,title,fields});
@@ -2397,7 +2402,7 @@ function expiredDocumentsOf(name) {
 
 function calibrationDaysText(days) {
   if(days === 0) return 'تنتهي اليوم';
-  return days < 0 ? `منتهية منذ ${arDays(days)}` : `متبقي ${arDays(days)}`;
+  return days < 0 ? `منتهية منذ ${days === -2 ? 'يومين' : arDays(days)}` : `متبقي ${arDays(days)}`;
 }
 
 function calibrationBadge(device) {
@@ -2405,6 +2410,39 @@ function calibrationBadge(device) {
   // One number only: the days left (the colour already shows the 60 / 30 / 7-day band).
   const text = ['critical','urgent','soon'].includes(state.key) ? calibrationDaysText(state.days) : state.key==='expired' ? calibrationDaysText(state.days) : state.label;
   return `<span class="badge ${state.badge}" title="${escapeHTML(translateRuntimeText(state.label))}">${escapeHTML(translateRuntimeText(text))}</span>`;
+}
+
+// ── Calibration check when a device goes out ──────────────────
+// A device handed to an engineer or rented out should stay in calibration while it is used. The form shows the state
+// of each chosen device, and saving asks first when one is expired, due within this many days, without a date, or
+// (rental) due before the expected return. Returning to the warehouse and sending to maintenance never ask.
+const CALIBRATION_WARN_DAYS = 30;
+function calibrationNote(device) {
+  const state = calibrationState(device);
+  if(state.key === 'not-required') return '';
+  if(state.key === 'missing') return 'بلا تاريخ انتهاء';
+  return state.key === 'valid' ? `سارية حتى ${formatStoredDate(device.calibrationExpiry)}` : calibrationDaysText(state.days);
+}
+function calibrationConcerns(devices, kind, recipient, expectedReturn='') {
+  if(kind === 'maintenance' || (kind === 'engineer' && recipient === WAREHOUSE_HOLDER)) return [];
+  return devices.map(device => {
+    const state = calibrationState(device);
+    if(state.key === 'not-required') return null;
+    const near = state.days === null || state.days <= CALIBRATION_WARN_DAYS;
+    const beforeReturn = !near && kind === 'rental' && expectedReturn && device.calibrationExpiry < expectedReturn;
+    if(!near && !beforeReturn) return null;
+    return {id:device.id, name:device.name, text: beforeReturn ? `تنتهي في ${formatStoredDate(device.calibrationExpiry)}، قبل تاريخ الرجوع المتوقع` : calibrationNote(device)};
+  }).filter(Boolean);
+}
+// Resolves true when nothing needs a look, or when the user chooses to go on.
+async function confirmCalibration(devices, kind, recipient, expectedReturn='') {
+  const concerns = calibrationConcerns(devices, kind, recipient, expectedReturn);
+  if(!concerns.length) return true;
+  const one = concerns.length === 1;
+  return await localizedConfirm(one ? eqLang('تنبيه: راجع معايرة هذا الجهاز. هل تريد المتابعة وتسليمه؟','Check the calibration of this device. Continue and hand it over?')
+    : eqLang('تنبيه: راجع معايرة هذه الأجهزة. هل تريد المتابعة وتسليمها؟','Check the calibration of these devices. Continue and hand them over?'),
+    {message:concerns.map(c => `${c.id} — ${c.name}\n${eqLang('المعايرة','Calibration')}: ${translateRuntimeText(c.text)}`).join('\n\n'),
+     ok:one ? eqLang('تسليم الجهاز','Hand over device') : eqLang('تسليم الأجهزة','Hand over devices')});
 }
 
 function formatDate(value) {
@@ -2893,6 +2931,7 @@ function addDeviceRow() {
         <input type="hidden" id="dev-sel-${deviceRowCount}">
         <div class="srch-list" id="dev-list-${deviceRowCount}"></div>
       </div>
+      <div class="dev-cal" id="dev-cal-${deviceRowCount}" hidden></div>
     </td>
     <td><div class="auto-td" id="dev-name-${deviceRowCount}">—</div></td>
     <td><div class="auto-td" id="dev-type-${deviceRowCount}">—</div></td>
@@ -2916,6 +2955,10 @@ function fillDeviceRow(n) {
   el.style.background = st==='متاح'?'#D4EDDA':st==='محجوز'?'#FFF3CD':st==='مباع'?'#F8D7DA':'#D1ECF1';
   el.style.color = st==='متاح'?'#155724':st==='محجوز'?'#856404':st==='مباع'?'#721c24':'#0c5460';
   el.style.fontWeight = '600';
+  // Calibration sits under the device number, so it stays in view on a phone where the table scrolls sideways.
+  const cal = document.getElementById('dev-cal-'+n), note = dev.id ? calibrationNote(dev) : '';
+  cal.hidden = !note;
+  cal.innerHTML = note ? `<span>المعايرة</span><span class="badge ${calibrationState(dev).badge}">${escapeHTML(note)}</span>` : '';
 }
 
 function removeLastDevice() {
@@ -3006,6 +3049,7 @@ async function saveRecord() {
   if(movementStatus==='استلام'&&!document.getElementById('f-rdate').value){toast('⚠️ تاريخ الاستلام مطلوب');return;}
   if(movementStatus==='تسليم'&&!document.getElementById('f-ddate').value){toast('⚠️ تاريخ التسليم مطلوب');return;}
   if(devs.every(d=>(d.holder||WAREHOUSE_HOLDER)===eng)){toast('⚠️ الأجهزة المختارة مسجلة بالفعل باسم المستلم');return;}
+  if(!(await confirmCalibration(devs, kind, eng, kind === 'rental' ? val('f-expected') : ''))) return;
   const out = kind !== 'engineer';
   const item={clientId:newClientId(),createdAt:new Date().toISOString(),payload:{
     engineer:eng,destination_type:kind,empid:out?'':document.getElementById('f-empid').value,nationality:out?'':document.getElementById('f-nat').value,
@@ -3208,6 +3252,12 @@ async function saveEdit() {
     if(!val('e-expected')){toast('⚠️ تاريخ الرجوع المتوقع مطلوب');return;}
     Object.assign(changes, {engineer:val('e-party'), empid:'', contact_name:val('e-contact'), id_number:val('e-idno'), phone:val('e-party-phone'),
       reference_no:val('e-ref'), expected_return:val('e-expected'), escort:document.getElementById('e-escort').value});
+  }
+  // A new recipient, or a later return of a rental, is asked about calibration like a new handover.
+  const kindOfRecord = r.kind || 'engineer', newReturn = kindOfRecord === 'rental' && changes.expected_return !== (r.expectedReturn||'');
+  if(changes.engineer !== r.engineer || newReturn) {
+    const held = r.devices.map(d => INVENTORY.find(x => x.id === d.id)).filter(d => d && (d.holder||WAREHOUSE_HOLDER) === r.engineer);
+    if(!(await confirmCalibration(held, kindOfRecord, changes.engineer, kindOfRecord === 'rental' ? changes.expected_return : ''))) return;
   }
   // Notes, dates and times can always change; the recipient or location only on the latest movement of its devices.
   const res=await callRpc('eq_update_movement',{p_record_no:r.id,p_changes:changes,p_expected_updated_at:r.updatedAt||null});
@@ -4080,9 +4130,14 @@ function renderDevList(n, q) {
     `<div class="srch-item ${d.status!=='متاح'?'unavail':''}" onmousedown="selectDevAt(${n},${INVENTORY.indexOf(d)})">
       <span style="font-weight:600">${escapeHTML(d.id)}</span>
       <span style="margin-right:6px;color:#555">${escapeHTML(d.name)}</span>
-      <span style="font-size:11px;color:${d.status==='متاح'?'#155724':'#999'}">${escapeHTML(d.status)}</span>
+      <span style="font-size:11px;color:${d.status==='متاح'?'#155724':'#999'}">${escapeHTML(d.status)}</span>${calibrationListBadge(d)}
     </div>`
   ).join('');
+}
+// In the list only a calibration that needs a look is marked; a valid one shows after the device is chosen.
+function calibrationListBadge(device) {
+  const state = calibrationState(device);
+  return ['not-required','valid'].includes(state.key) ? '' : `<span class="badge ${state.badge}" title="المعايرة">${escapeHTML(calibrationNote(device))}</span>`;
 }
 function selectDev(n, id) {
   const dev = INVENTORY.find(d=>d.id===id);
