@@ -85,6 +85,10 @@ label[hidden],button[hidden]{display:none!important}
 #teamApprovalSummary{padding:12px 0;color:#405676}
 #teamApprovalRows .actions{flex-wrap:wrap}
 #teamApprovalRows .actions button{margin:0;width:auto}
+#teamApprovalRows .team-ot{display:inline-block;background:#eaf0f7;color:#1f3864;border-radius:6px;padding:3px 9px;white-space:nowrap}
+#teamApprovalRows li .team-ot{padding:0 6px}
+#teamApprovalRows .team-note{white-space:pre-line;overflow-wrap:anywhere;max-width:44ch;color:#405676;font-size:12px;line-height:1.7}
+@media(max-width:680px){#teamApprovalRows td:nth-child(5){grid-column:1/-1}}
 </style><body class="signed-out"><div id="login" class="sf-auth-overlay"><div class="sf-auth-shell">
 <div class="sf-auth-brand"><div><div class="sf-auth-brand-mark">SF</div><h1>SKY FIELD</h1><div class="auth-brand-content" dir="rtl"><p>بوابة المهندسين — سجّل حضورك ومصروفاتك وتابع التايم شيت من مكان واحد.</p><div class="sf-auth-security-list"><span><i>✓</i> حضور بفترات وتوزيع على المشاريع</span><span><i>✓</i> متابعة المصروفات والاعتمادات</span><span><i>✓</i> تصدير التايم شيت إلى Excel</span></div></div></div><div class="sf-auth-brand-foot">SKY FIELD COMPANY LIMITED · سماء الميدان</div></div>
 <div class="sf-auth-card" dir="rtl"><label class="auth-language"><select id="loginLanguage" aria-label="Language / اللغة"><option value="ar">العربية</option><option value="en">English</option></select></label><h2>تسجيل الدخول</h2><p>أدخل كود الموظف وكلمة المرور لفتح حسابك.</p><p id="loginMessage" class="auth-error" role="alert" hidden></p>
@@ -155,7 +159,7 @@ label[hidden],button[hidden]{display:none!important}
 </div>
 <div class="toolbar"><button type="button" class="secondary" id="teamApprovalRefresh">تحديث اعتمادات الفريق</button></div>
 <p id="teamApprovalSummary" aria-live="polite"></p>
-<div class="scroll"><table class="period-table approval-periods"><thead><tr><th>المهندس / الفترة</th><th>المشروع</th><th>الأيام</th><th>الاعتماد</th><th>الإجراءات</th></tr></thead><tbody id="teamApprovalRows"></tbody></table></div>
+<div class="scroll"><table class="period-table approval-periods"><thead><tr><th>المهندس / الفترة</th><th>المشروع / الحالة</th><th>الأيام</th><th>ساعات الإضافي</th><th>الاعتماد</th><th>الإجراءات</th></tr></thead><tbody id="teamApprovalRows"></tbody></table></div>
 </div>
 </section><section id="accountingSection" role="tabpanel" aria-labelledby="tabAccounting" tabindex="0" hidden>
 <h2>حسابات مصروفات المهندسين</h2>
@@ -174,4 +178,4 @@ label[hidden],button[hidden]{display:none!important}
 </dialog>
 <details id="acctSetup" hidden><summary>إدارة حسابات المحاسبين</summary><p>يرى المحاسب المصروفات المعتمدة ومرفقاتها فقط، ويطبعها ويسجل تجهيزها وسدادها. يمكنه التعليق وطلب التصحيح أو إلغاء غير المسدد بسبب مكتوب. لا يغيّر المبلغ ولا يرى الرواتب أو فواتير العملاء أو إعدادات الإدارة.</p><p><button type="button" id="acctAddAccount">إضافة محاسب — صفحة المستخدمين</button></p><div class="scroll"><table><thead><tr><th>الاسم</th><th>البريد الإلكتروني</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody id="acctAccounts"></tbody></table></div></details>
 <details><summary>تغيير كلمة المرور</summary><form id="acctPasswordForm"><label>كلمة المرور الجديدة — 8 أحرف على الأقل<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" dir="ltr"></label><button type="submit">حفظ كلمة المرور</button></form></details>
-</section></div></main></div><script src="fflate-0.8.3.js"></script><script src="timesheet-export.js?v=20261209-empno"></script><script src="accounting.js?v=20261124-filters"></script><script src="attendance.js?v=20261212-nomail"></script><script src="admin-attendance.js?v=20261209-empno"></script><script src="accounting-export.js?v=20261209-empno"></script><script src="attendance-live.js?v=20261017-live2"></script><script src="unified-module.js?v=20261031-confirm2"></script><script src="password-eye.js?v=20261108-eye"></script></body></html>
+</section></div></main></div><script src="fflate-0.8.3.js"></script><script src="timesheet-export.js?v=20261209-empno"></script><script src="accounting.js?v=20261124-filters"></script><script src="attendance.js?v=20261227-leader"></script><script src="admin-attendance.js?v=20261209-empno"></script><script src="accounting-export.js?v=20261209-empno"></script><script src="attendance-live.js?v=20261017-live2"></script><script src="unified-module.js?v=20261031-confirm2"></script><script src="password-eye.js?v=20261108-eye"></script></body></html>

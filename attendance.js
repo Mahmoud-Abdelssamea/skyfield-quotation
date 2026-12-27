@@ -275,6 +275,9 @@ const money=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maxi
 const sar=n=>language==='en'?'SAR '+money(n):money(n)+' ريال';
 const round2=n=>Math.round((Number(n)||0)*100)/100;
 const isSiteRow=r=>['inside','outside'].includes(r.status)&&!!r.project_id;
+// "2026-12-01 → 2026-12-05" kept left to right inside an Arabic question (otherwise it reads backwards); a date never
+// breaks at its hyphens on a phone.
+const periodRange=g=>`\u2066${g.from} → ${g.to}\u2069`.replace(/-/g,'-\u2060');
 function groupReview(rows){const set=[...new Set(rows.map(r=>r.review))];return set.length===1?set[0]:'mixed'}
 function buildApprovalGroups(){
  const engineer=$('approvalEngineer').value,state=$('approvalState').value,days=records.filter(r=>r.table==='sf_daily_records');
@@ -374,7 +377,7 @@ async function reviewPeriod(group,review,note){
 async function handlePeriodAction(b){
  if(b.dataset.periodApprove!==undefined){
   const g=approvalGroups[Number(b.dataset.periodApprove)];
-  if(g&&!(await sfAsk(tr('اعتماد الفترة')+` ${g.from} → ${g.to} (${g.rows.length} ${tr('يوم')})`+(language==='en'?'?':'؟'),{message:g.costed?`${tr('الإجمالي على المشروع')}: ${sar(g.total)}`:'',ok:language==='en'?'Approve':'اعتماد'})))return true;
+  if(g&&!(await sfAsk(tr('اعتماد الفترة')+` ${periodRange(g)} (${g.rows.length} ${tr('يوم')})`+(language==='en'?'?':'؟'),{message:g.costed?`${tr('الإجمالي على المشروع')}: ${sar(g.total)}`:'',ok:language==='en'?'Approve':'اعتماد'})))return true;
   b.disabled=true;try{await reviewPeriod(g,'approved')}finally{b.disabled=false}return true;
  }
  if(b.dataset.periodReject!==undefined){rejectingPeriod=approvalGroups[Number(b.dataset.periodReject)]?.key||'';renderApprovalTable();return true}
@@ -926,6 +929,12 @@ async function loadTeamApprovals(){
   teamApprovalData={projects:[],members:[],records:[]};teamGroups=[];throw error;
  }finally{if(current()){teamLoading=false;renderTeamApprovals()}}
 }
+// What the leader is approving: overtime hours, the recorded status and the engineer's notes (never amounts).
+function teamPeriodInfo(rows){
+ const hours=list=>round2(list.reduce((s,r)=>s+(Number(r.overtime)||0),0)),notes=[...new Set(rows.map(r=>String(r.notes||'').trim()))];
+ return {hours:hours(rows),expected:hours(rows.filter(r=>r.day>today())),status:[...new Set(rows.map(periodStatusLabel))].join(' · '),
+  note:notes.length===1?notes[0]:'',perDay:notes.length>1};
+}
 function renderTeamApprovals(){
  const root=$('teamApprovalRows');if(!root)return;
  if(teamLoading){root.innerHTML='';teamGroups=[];return;}
@@ -945,16 +954,18 @@ function renderTeamApprovals(){
  root.innerHTML=teamGroups.map((g,i)=>{
   const person=teamApprovalData.members.find(m=>m.user_id===g.user_id);
   const project=teamApprovalData.projects.find(p=>String(p.id)===String(g.project_id));
-  const canReview=g.review==='pending'&&!teamReviewBusy.has(g.key);
+  const canReview=g.review==='pending'&&!teamReviewBusy.has(g.key),info=teamPeriodInfo(g.rows);
+  const days=g.rows.map(r=>`<li><span class="period-dates">${esc(r.day)}</span> · ${esc(periodStatusLabel(r))}${Number(r.overtime)?` · <b class="team-ot">${Number(r.overtime)} ${esc(tr('ساعة'))}</b>`:''}${info.perDay&&String(r.notes||'').trim()?` · <bdi>${esc(r.notes)}</bdi>`:''}</li>`).join('');
   const actions=canReview&&teamRejectKey===g.key?
    `<div class="reject-box"><textarea id="teamRejectReason" maxlength="500" placeholder="${esc(tr('اكتب سبب الرفض'))}"></textarea><div class="actions"><button type="button" data-team-reject-confirm="${i}">${esc(tr('تأكيد الرفض'))}</button><button type="button" class="secondary" data-team-reject-cancel>${esc(tr('إلغاء'))}</button></div></div>`:
    canReview?`<div class="actions"><button type="button" data-team-approve="${i}">${esc(tr('اعتماد الفترة'))}</button><button type="button" class="secondary" data-team-reject="${i}">${esc(tr('رفض'))}</button></div>`:'—';
-  return `<tr><td${L('المهندس / الفترة')}><b>${esc(person?.name||'')}</b><span class="period-dates">${esc(g.from)} → ${esc(g.to)}</span>${g.to>today()?`<small class="review-note previous">${esc(tr('تشمل أيامًا لم تأتِ بعد'))}</small>`:''}</td>`+
-   `<td${L('المشروع')}>${esc(project?.name||g.project_id)}</td>`+
+  return `<tr><td${L('المهندس / الفترة')}><b>${esc(person?.name||'')}</b><span class="period-dates">${esc(g.from)} → ${esc(g.to)}</span>${g.to>today()?`<small class="review-note previous">${esc(tr('تشمل أيامًا لم تأتِ بعد'))}${info.expected>0?' — '+esc(tr('الإضافي فيها متوقع وليس فعليًا')):''}</small>`:''}<details class="period-days"><summary>${esc(tr('عرض الأيام'))} (${g.rows.length})</summary><ul>${days}</ul></details></td>`+
+   `<td${L('المشروع / الحالة')}><b>${esc(project?.name||g.project_id)}</b><small>${esc(info.status)}</small>${info.note?`<small class="team-note">${esc(tr('ملاحظات'))}: <bdi>${esc(info.note)}</bdi></small>`:''}</td>`+
    `<td${L('الأيام')}>${g.rows.length}</td>`+
+   `<td${L('ساعات الإضافي')}>${info.hours>0?`<b class="team-ot">${info.hours} ${esc(tr('ساعة'))}</b>`:'0'}</td>`+
    `<td${L('الاعتماد')}><span class="status-badge ${esc(g.review)}">${esc(tr(labels[g.review]||'حالات اعتماد مختلفة'))}</span>${g.note?`<small class="review-note">${esc(g.note)}</small>`:''}</td>`+
    `<td${L('الإجراءات')}>${actions}</td></tr>`;
- }).join('')||`<tr><td colspan="5" class="empty-state">${esc(tr('لا توجد فترات لفريقك مطابقة للاختيارات.'))}</td></tr>`;
+ }).join('')||`<tr><td colspan="6" class="empty-state">${esc(tr('لا توجد فترات لفريقك مطابقة للاختيارات.'))}</td></tr>`;
 }
 $('teamApprovalRows').onclick=e=>run(async()=>{
  const b=e.target.closest('button');if(!b)return;
@@ -965,7 +976,7 @@ $('teamApprovalRows').onclick=e=>run(async()=>{
  const approving=b.dataset.teamApprove!==undefined;
  const note=approving?null:$('teamRejectReason')?.value.trim();
  if(!approving&&!note){message('اكتب سبب الرفض.');return}
- if(approving&&!(await sfAsk(tr('اعتماد الفترة')+' '+g.from+' → '+g.to+(language==='en'?'?':'؟'),{ok:language==='en'?'Approve':'اعتماد'})))return;
+ if(approving&&!(await sfAsk(tr('اعتماد الفترة')+' '+periodRange(g)+(language==='en'?'?':'؟'),{message:`${tr('الأيام')}: ${g.rows.length} · ${tr('ساعات الإضافي')}: ${teamPeriodInfo(g.rows).hours}`,ok:language==='en'?'Approve':'اعتماد'})))return;
  if(teamReviewBusy.has(g.key)||teamLoadedMonth!==$('teamApprovalMonth').value)return;
  teamReviewBusy.add(g.key);b.disabled=true;
  try{
@@ -975,7 +986,7 @@ $('teamApprovalRows').onclick=e=>run(async()=>{
  if(window.sfEmbeddedReviewChanged)window.sfEmbeddedReviewChanged();
  }finally{teamReviewBusy.delete(g.key);b.disabled=false;if(!teamLoading)renderTeamApprovals()}
 });
-Object.assign(translations,{'تعذر تحميل اعتمادات الفريق. اضغط تحديث للمحاولة مجددًا.':'Unable to load team approvals. Click Refresh to retry.','قائد المشروع':'Project leader','بدون قائد — تعتمد الإدارة':'No leader — admin approval',
+Object.assign(translations,{'ساعات الإضافي':'Overtime hours','تعذر تحميل اعتمادات الفريق. اضغط تحديث للمحاولة مجددًا.':'Unable to load team approvals. Click Refresh to retry.','قائد المشروع':'Project leader','بدون قائد — تعتمد الإدارة':'No leader — admin approval',
  'حالة التايم شيت الخاصة بي':'My timesheet status','اعتماد فريق المشروع':'Team approvals',
  'اعتماد التايم شيت لفريق المشروع':'Project team timesheet approvals','جميع مشاريعي':'All my projects',
  'كل المهندسين':'All engineers','جاري تحميل اعتمادات الفريق…':'Loading team approvals…',
