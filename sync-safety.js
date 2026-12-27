@@ -104,9 +104,189 @@ function sfWarnIfNowhereSaved(kind,stored){
  sfScheduleSyncRetry();return true;
 }
 
+// ── Saving once, and saying what really happened (27 Dec 2026) ─────────────────────────────────────────
+//  • sfOneSave: a second click while the same save is running does nothing (it used to make a second record).
+//  • sfTellUnsent: a save that did not reach the server never says "saved".
+//  • Receipts: a payment recorded here while the same project was changed on another device used to disappear with the
+//    server's newer copy. Each new receipt is noted until the server confirms it; on a conflict the newer copy is
+//    loaded, the noted receipts are put on it and it is saved again. A receipt that no longer fits is never added
+//    silently: the page names its amount and reference, so the person decides.
+const sfSavesRunning=new Set();
+async function sfOneSave(name,buttons,run){
+ if(sfSavesRunning.has(name))return;
+ sfSavesRunning.add(name);
+ const locked=[...document.querySelectorAll(buttons)].filter(b=>!b.disabled);
+ locked.forEach(b=>{b.disabled=true;b.setAttribute('aria-busy','true')});
+ try{return await run()}
+ finally{sfSavesRunning.delete(name);locked.forEach(b=>{b.disabled=false;b.removeAttribute('aria-busy')})}
+}
+// what: the record's name in English and Arabic.
+function sfTellUnsent([en,ar],error){
+ if(error&&sfIsPermanentSyncError(error)){
+  const why=String(error.message||error.code||'').trim(),note=why?` (${why})`:'';
+  alert(sfLang(`${en} was not saved: the server refused it${note}. It will not be sent again by itself; check it and save again.`,
+   `تعذر حفظ ${ar}: رفض الخادم الطلب${note}. لن تُعاد المحاولة تلقائيًا؛ راجع البيانات واحفظ مرة أخرى.`));return;
+ }
+ alert(sfLang(`${en} is saved on this device only and has not reached the server yet. Keep this page open: it will be sent when the connection returns.`,
+  `${ar}: الحفظ على هذا الجهاز فقط ولم يصل إلى الخادم بعد. اترك هذه الصفحة مفتوحة، وسيُرسل تلقائيًا عند عودة الاتصال.`));
+}
+// After saveProjects(): conflicts and receipts that could not be added were already reported by the sync itself.
+function sfTellProjectSave(result,id,what){
+ if(!result||result.nowhere)return;
+ const failed=(result.errors||[]).find(e=>String(e.id)===String(id));if(failed)sfTellUnsent(what,failed.error);
+}
+
+function sfReceiptKey(r){const id=String(r?.id||'');return id&&!id.startsWith('rcpt_legacy_')?id:'legacy|'+(parseFloat(r?.amount)||0)}
+// An invoice payment is known by its invoice, another payment by its id, and an old one without an id by what it says.
+function sfSamePayment(a,b){
+ if(!a||!b)return false;
+ if(a.sourceProformaId||b.sourceProformaId)return String(a.sourceProformaId||'')===String(b.sourceProformaId||'');
+ if(a.id||b.id)return String(a.id||'')===String(b.id||'');
+ return String(a.label||'')===String(b.label||'')&&(parseFloat(a.amount)||0)===(parseFloat(b.amount)||0)&&String(a.date||'')===String(b.date||'');
+}
+function sfReceiptsNote(projectId,payment,receipts){
+ if(!receipts.length)return;
+ const {id,sourceProformaId,label,amount,date}=payment;
+ sfUnsavedUpdate(s=>receipts.forEach(receipt=>s.receipts.push({project:String(projectId),payment:{id,sourceProformaId,label,amount,date},receipt})));
+}
+function sfReceiptNotes(projectId){return sfUnsavedRead().receipts.filter(n=>n.project===String(projectId))}
+function sfReceiptsForget(projectId,keep){
+ if(!sfReceiptNotes(projectId).length)return;
+ sfUnsavedUpdate(s=>{s.receipts=s.receipts.filter(n=>n.project!==String(projectId)||(keep&&keep(n)))});
+}
+function sfHasReceipt(project,note){
+ const pay=(project?.payments||[]).find(p=>sfSamePayment(p,note.payment));
+ return !!pay&&(pay.receipts||[]).some(r=>sfReceiptKey(r)===sfReceiptKey(note.receipt));
+}
+// The server confirmed this copy of the project: its receipts need no note any more, nor do receipts removed here.
+function sfReceiptsConfirmed(saved){
+ const here=projects.find(p=>String(p.id)===String(saved.id));
+ sfReceiptsForget(saved.id,n=>!sfHasReceipt(saved,n)&&sfHasReceipt(here,n));
+}
+// One receipt on one payment. mine: the payment as it was on this page, so that a receipt this page never saw, with the
+// same amount and date (or reference), is recognised as the same transfer recorded on another device.
+// status: added, there (already on it), paid, over (more than what is left), twin.
+function sfPutReceipt(payment,receipt,mine){
+ const pay=sfNormalizePaymentRecord(payment),left=paymentRemainingAmount(pay),known=new Set((mine?.receipts||[]).map(sfReceiptKey));
+ if(pay.receipts.some(r=>sfReceiptKey(r)===sfReceiptKey(receipt)))return{payment:pay,left,status:'there'};
+ if(left<=0.005)return{payment:pay,left:0,status:'paid'};
+ const twin=pay.receipts.some(r=>!known.has(sfReceiptKey(r))&&Math.abs(r.amount-receipt.amount)<0.005&&
+  (String(r.date||'')===String(receipt.date||'')||(!!receipt.reference&&r.reference===receipt.reference)));
+ if(twin)return{payment:pay,left,status:'twin'};
+ if(receipt.amount>left+0.005)return{payment:pay,left,status:'over'};
+ return{left,status:'added',payment:sfNormalizePaymentRecord({...pay,receipts:[...pay.receipts,receipt],receivedDate:receipt.date||'',paymentReference:receipt.reference||'',paymentMethod:receipt.method||''})};
+}
+function sfTellSkippedReceipts(list){
+ (list||[]).forEach(({payment,receipt,reason,left})=>{
+  const invoice=(typeof proformaInvoices!=='undefined'?proformaInvoices:[]).find(x=>payment.sourceProformaId&&x.id===payment.sourceProformaId);
+  const en=invoice?'invoice '+invoice.number:`"${payment.label||'payment'}"`,ar=invoice?'الفاتورة '+invoice.number:`«${payment.label||'الدفعة'}»`;
+  const ref=String(receipt.reference||'').trim(),amount=fmtPiSAR(receipt.amount);
+  const why={
+   paid:['it is already fully paid: a receipt was recorded on another device. If this is a different transfer, check the invoice.','الفاتورة مدفوعة بالكامل، فقد سُجّل لها تحصيل من جهاز آخر. إذا كان هذا تحويلًا مختلفًا فراجع الفاتورة.'],
+   over:[`only ${fmtPiSAR(left)} is left on it now. Check its receipts, then record the correct amount.`,`المتبقي عليها الآن ${fmtPiSAR(left)} فقط. راجع التحصيلات ثم سجّل المبلغ الصحيح.`],
+   twin:['a receipt with the same amount and the same date or reference was recorded on another device. If this is a second transfer, record it again.','سُجّل من جهاز آخر تحصيل بنفس المبلغ وبنفس التاريخ أو المرجع. إذا كان هذا تحويلًا ثانيًا فسجّله مرة أخرى.'],
+   gone:['this payment is no longer in the project: it was removed on another device.','لم تعد هذه الدفعة موجودة في المشروع، فقد حُذفت من جهاز آخر.'],
+   deleted:['the project was deleted on another device.','حُذف المشروع من جهاز آخر.']}[reason]||['the project changed on another device.','تغيّر المشروع من جهاز آخر.'];
+  alert(sfLang(`The receipt of ${amount}${ref?' (reference '+ref+')':''} was not added to ${en}: ${why[0]}`,`لم يُضف التحصيل ${amount}${ref?' (المرجع '+ref+')':''} إلى ${ar}: ${why[1]}`));
+ });
+}
+
+// The server holds a newer copy of a project that was also changed here. That copy replaces the one on this page, then
+// the invoices saved on this page and the noted receipts are put on it.
+// send: something was put on it, save it again. lost: another edit made here is not in it (the page says so); 'maybe' when the
+// page was reopened meanwhile, so what the server held when the edit was made is not known any more.
+function sfRebaseProject(id,remote){
+ const i=projects.findIndex(p=>String(p.id)===String(id));if(i<0)return{send:false,lost:false,skipped:[]};
+ const mine=projects[i];
+ // Two saves of the same project met the same conflict: the first one already loaded this copy or a newer one.
+ if(Number(mine._syncRevision)>=Number(remote._syncRevision))return{send:sfProjectSyncSnapshots.get(mine.id)!==sfRecordSyncPayloadKey(mine),lost:false,skipped:[]};
+ // A new project whose first save arrived but whose answer was lost: it is ours, so the latest version is simply sent again.
+ if((mine._syncRevision===undefined||mine._syncRevision===null)&&String(mine.name||'')===String(remote.name||'')){
+  projects[i]={...mine,_syncRevision:remote._syncRevision,_syncUpdatedAt:remote._syncUpdatedAt,_syncDeletedAt:remote._syncDeletedAt};
+  sfProjectSyncSnapshots.set(mine.id,sfRecordSyncPayloadKey(remote));return{send:!sfSameData(JSON.parse(sfRecordSyncPayloadKey(mine)),JSON.parse(sfRecordSyncPayloadKey(remote))),lost:false,skipped:[]};
+ }
+ let base=null;try{base=JSON.parse(sfProjectSyncSnapshots.get(mine.id)||'null')}catch(_){}
+ const next=JSON.parse(JSON.stringify(remote)),skipped=[];let send=false;
+ const entry=(p,pi)=>(p?.proformas||[]).find(x=>x.id===pi.id);
+ for(const pi of proformaInvoices){
+  if(String(pi.projectId||'')!==String(id))continue;
+  const here=entry(mine,pi);if(!here||(base&&sfSameData(entry(base,pi),here)))continue; // not changed on this page
+  if(sfPutInvoiceInProject(next,pi))send=true;
+ }
+ for(const note of sfReceiptNotes(id)){
+  if(!sfHasReceipt(mine,note))continue;
+  const k=next.payments.findIndex(p=>sfSamePayment(p,note.payment));
+  if(k<0){skipped.push({...note,reason:'gone'});continue}
+  const put=sfPutReceipt(next.payments[k],note.receipt,mine.payments.find(p=>sfSamePayment(p,note.payment)));
+  if(put.status==='added'){next.payments[k]=put.payment;send=true}
+  else if(put.status!=='there')skipped.push({...note,reason:put.status,left:put.left});
+ }
+ if(send)next.updatedAt=new Date().toISOString();
+ const reopened=!!base&&sfSameData(base,JSON.parse(sfRecordSyncPayloadKey(remote)));
+ const lost=sfProjectEditsLost(mine,base,next,skipped)&&(reopened?'maybe':true);
+ projects[i]=next;sfProjectSyncSnapshots.set(next.id,sfRecordSyncPayloadKey(remote));
+ if(skipped.length)sfReceiptsForget(id,n=>!skipped.some(x=>sfReceiptKey(x.receipt)===sfReceiptKey(n.receipt)));
+ return{send,lost,skipped};
+}
+// Did an edit made here not make it into the loaded copy? base: the project as the server last confirmed it to this page.
+function sfProjectEditsLost(mine,base,next,skipped){
+ const was=base||{},aside=new Set(['id','payments','proformas','updatedAt','_syncRevision','_syncUpdatedAt','_syncDeletedAt','_syncState']);
+ for(const k of new Set([...Object.keys(mine),...Object.keys(was)]))if(!aside.has(k)&&!sfSameData(mine[k],was[k])&&!sfSameData(mine[k],next[k]))return true;
+ const find=(list,p)=>(list||[]).find(x=>sfSamePayment(x,p)),core=p=>p?[p.label||'',parseFloat(p.amount)||0,p.date||'']:null;
+ const has=(p,r)=>(p?.receipts||[]).some(x=>sfReceiptKey(x)===sfReceiptKey(r)),told=r=>skipped.some(s=>sfReceiptKey(s.receipt)===sfReceiptKey(r));
+ for(const p of mine.payments||[]){
+  const old=find(was.payments,p),now=find(next.payments,p);
+  if(!now){if(!old)return true;continue} // a payment added here is missing; one removed on the other device stays removed
+  if(!sfSameData(core(p),core(old))&&!sfSameData(core(p),core(now)))return true;
+  if((old?.receipts||[]).some(r=>!has(p,r)&&has(now,r)))return true; // "not paid" was not applied
+  if((p.receipts||[]).some(r=>!has(old,r)&&!has(now,r)&&!told(r)))return true;
+ }
+ return(was.payments||[]).some(p=>!find(mine.payments,p)&&find(next.payments,p));
+}
+// The project editor holds a copy of the payments from when it was opened (base) with the edits made in it (mine).
+// Receipts and invoices that reached the project since then (current) stay, and the edits are put on top of them.
+function sfMergeEditorPayments(base,mine,current){
+ const norm=list=>(list||[]).map(sfNormalizePaymentRecord),b=norm(base),c=norm(current),list=[],added=[],skipped=[];
+ const has=(p,r)=>!!p&&p.receipts.some(x=>sfReceiptKey(x)===sfReceiptKey(r));
+ const take=(pool,p)=>{const i=pool.findIndex(x=>sfSamePayment(x,p));return i<0?null:pool.splice(i,1)[0]};
+ for(const m of norm(mine)){
+  const was=take(b,m),now=take(c,m),fresh=m.receipts.filter(r=>!has(was,r));
+  if(!now){
+   if(was)fresh.forEach(receipt=>skipped.push({payment:m,receipt,reason:'gone'})); // removed on another device
+   else{list.push(m);fresh.forEach(receipt=>added.push({payment:m,receipt}))}
+   continue;
+  }
+  let pay=now;const kept=now.receipts.filter(r=>has(m,r)||!has(was,r));
+  if(kept.length<now.receipts.length)pay=sfNormalizePaymentRecord({...now,receipts:kept,...(kept.length?{}:{status:'pending',receivedDate:'',paymentReference:'',paymentMethod:''})});
+  for(const receipt of fresh){
+   const put=sfPutReceipt(pay,receipt,m);
+   if(put.status==='added'){pay=put.payment;added.push({payment:pay,receipt})}
+   else if(put.status!=='there')skipped.push({payment:pay,receipt,reason:put.status,left:put.left});
+  }
+  list.push(pay);
+ }
+ // Not in the editor: added since it was opened, or deleted in it (kept when a receipt reached it meanwhile).
+ for(const now of c){const was=take(b,now);if(!was||now.receipts.some(r=>!has(was,r)))list.push(now)}
+ return{list,added,skipped};
+}
+
+// A conflict with our own earlier save: the server stored it but its answer was lost, or a parallel save got the newer
+// revision first. '' = a real conflict; 'saved' = nothing left to send; 'send' = send the latest version again.
+function sfOwnEarlierSave(kind,id,remote){
+ const list=SF_RECORD_KINDS[kind].list(),i=list.findIndex(r=>String(r.id)===String(id)),mine=list[i];if(!mine||!remote)return'';
+ const key=kind==='quotes'?sfQuoteSyncPayloadKey:sfRecordSyncPayloadKey,snapshots=kind==='quotes'?sfQuoteSyncSnapshots:sfInvoiceSyncSnapshots;
+ if(Number(mine._syncRevision)>=Number(remote._syncRevision))return snapshots.get(mine.id)===key(mine)?'saved':'send';
+ const same=sfSameData(JSON.parse(key(mine)),JSON.parse(key(remote)));
+ const first=(mine._syncRevision===undefined||mine._syncRevision===null)&&String(mine.number||'')===String(remote.number||'');
+ if(!same&&!first)return'';
+ list[i]=same?remote:{...mine,_syncRevision:remote._syncRevision,_syncUpdatedAt:remote._syncUpdatedAt,_syncDeletedAt:remote._syncDeletedAt};
+ snapshots.set(mine.id,key(remote));
+ return same?'saved':'send';
+}
+
 function sfUnsavedRead(){
- try{const v=sfUnsavedMemory?JSON.parse(JSON.stringify(sfUnsavedMemory)):JSON.parse(localStorage.getItem(SF_UNSAVED_STORE)||'null');if(v&&typeof v==='object')return{uid:v.uid||'',keys:Array.isArray(v.keys)?v.keys:[],quotes:v.quotes||[],projects:v.projects||[],invoices:v.invoices||[]}}catch(_){}
- return{uid:'',keys:[],quotes:[],projects:[],invoices:[]};
+ try{const v=sfUnsavedMemory?JSON.parse(JSON.stringify(sfUnsavedMemory)):JSON.parse(localStorage.getItem(SF_UNSAVED_STORE)||'null');if(v&&typeof v==='object')return{uid:v.uid||'',keys:Array.isArray(v.keys)?v.keys:[],quotes:v.quotes||[],projects:v.projects||[],invoices:v.invoices||[],receipts:Array.isArray(v.receipts)?v.receipts:[]}}catch(_){}
+ return{uid:'',keys:[],quotes:[],projects:[],invoices:[],receipts:[]};
 }
 function sfUnsavedWrite(state){
  const uid=(typeof sfCurrentUser!=='undefined'&&sfCurrentUser?.id)||state.uid||'';

@@ -459,24 +459,27 @@ async function sfSyncQuoteDelete(rec){
 // synced. This is the safety net that fires from saveSavedQuotes() no matter
 // which screen triggered the save, so no call site can forget to sync.
 async function sfSyncDirtyQuotes(){
-  if(!sfDb||!sfCurrentUser||typeof savedQuotes==='undefined')return {conflicts:[]};
-  const conflicts=[];
+  if(!sfDb||!sfCurrentUser||typeof savedQuotes==='undefined')return {conflicts:[],errors:[]};
+  const conflicts=[],errors=[];
   for(const rec of savedQuotes.slice()){
     if(!rec||!rec.id)continue;
     const key=sfQuoteSyncPayloadKey(rec);
     if(sfQuoteSyncSnapshots.get(rec.id)===key)continue;
-    const result=await sfSyncQuoteRecord(rec); sfDirtyMark('quotes',rec.id,!!result.pending||(!result.ok&&!result.status&&!(result.error&&sfIsPermanentSyncError(result.error))));
+    let result=await sfSyncQuoteRecord(rec);
+    if(result.status==='conflict'){const own=sfOwnEarlierSave('quotes',rec.id,result.remote);if(own)result=own==='saved'?{ok:true}:await sfSyncQuoteRecord(rec)}
+    sfDirtyMark('quotes',rec.id,!!result.pending||(!result.ok&&!result.status&&!(result.error&&sfIsPermanentSyncError(result.error))));
     if(!result.ok&&(result.status==='conflict'||result.status==='deleted')){
       conflicts.push({id:rec.id,status:result.status,remote:result.remote});
-    }
+    }else if(!result.ok&&!result.status)errors.push({id:rec.id,error:result.error});
   }
+  if(errors.length)sfScheduleSyncRetry();
   if(conflicts.length){
     await sfHydrateQuotationsFromRemote();
     renderSavedQuotations();
     const names=conflicts.map(c=>{const r=savedQuotes.find(q=>q.id===c.id);return r?r.number:c.id;}).join(', ');
     setCloudStatus('error','Updated by another user, reloaded: '+names);
-  }
-  return {conflicts};
+  }else if(errors.length)setCloudStatus('error','Quotation sync failed — local changes retained');
+  return {conflicts,errors};
 }
 
 // ── Per-record Projects and Proforma Invoices sync ─────────────────────────
@@ -529,7 +532,7 @@ async function sfSyncProjectRecordNow(record){
     if(row.operation_status==='conflict'||row.operation_status==='deleted')return {ok:false,status:row.operation_status,remote:sfNormalizeProjectRecord(sfSharedRecordFromRow(row))};
     const updated=sfNormalizeProjectRecord(sfSharedRecordFromRow(row)),index=projects.findIndex(item=>item.id===updated.id);
     const pending=sfAcceptRecordReply('projects',updated,sentKey,sfRecordSyncPayloadKey);
-    sfProjectSyncSnapshots.set(updated.id,sfRecordSyncPayloadKey(updated));sfCachePerRecordCollection('sfProjects',projects);
+    sfProjectSyncSnapshots.set(updated.id,sfRecordSyncPayloadKey(updated));sfCachePerRecordCollection('sfProjects',projects);sfReceiptsConfirmed(updated);
     if(pending)sfScheduleSyncRetry();
     return {ok:true,remote:updated,pending};
   }catch(error){console.error('Project cloud sync failed for '+record.id,error);return {ok:false,error}}
@@ -592,33 +595,60 @@ function sfApplyInvoiceConflict(conflict){
   sfInvoiceSyncSnapshots.set(conflict.id,sfRecordSyncPayloadKey(conflict.remote));
 }
 async function sfSyncDirtyProjects(){
-  if(!sfDb||!sfCurrentUser||typeof projects==='undefined')return {conflicts:[],errors:[]};
-  const conflicts=[],errors=[];
+  if(!sfDb||!sfCurrentUser||typeof projects==='undefined')return {conflicts:[],errors:[],skipped:[]};
+  // conflicts: projects where an edit made here was not kept. A receipt recorded here is put on the newer copy instead
+  // (sfRebaseProject), so it is not a conflict; skipped lists the receipts that no longer fit there.
+  const conflicts=[],errors=[],skipped=[];let reloaded=false;
   for(const record of projects.slice()){
     if(!record?.id||sfProjectSyncSnapshots.get(record.id)===sfRecordSyncPayloadKey(record))continue;
-    const result=await sfSyncProjectRecord(record); sfDirtyMark('projects',record.id,!!result.pending||(!result.ok&&!result.status&&!(result.error&&sfIsPermanentSyncError(result.error))));
-    if(!result.ok&&(result.status==='conflict'||result.status==='deleted'))conflicts.push({id:record.id,status:result.status,remote:result.remote});
-    else if(!result.ok&&result.error)errors.push({id:record.id,error:result.error});
+    let result=await sfSyncProjectRecord(record),lost=false;
+    for(let tries=0;result.status==='conflict'&&result.remote;tries++){
+      const rebased=sfRebaseProject(record.id,result.remote);reloaded=true;if(lost!==true)lost=rebased.lost||lost;skipped.push(...rebased.skipped);
+      if(!rebased.send)result={ok:true};
+      else if(tries>=3)result={ok:false,error:new Error('The project keeps changing on another device')}; // sent again by the next retry
+      else result=await sfSyncProjectRecord(record);
+    }
+    sfDirtyMark('projects',record.id,!!result.pending||(!result.ok&&!result.status&&!(result.error&&sfIsPermanentSyncError(result.error))));
+    const latest=projects.find(item=>item.id===record.id);
+    if(!result.ok&&result.status==='deleted'){
+      skipped.push(...sfReceiptNotes(record.id).filter(note=>sfHasReceipt(latest,note)).map(note=>({...note,reason:'deleted'})));sfReceiptsForget(record.id);
+      sfApplyProjectConflict({id:record.id,status:'deleted'});reloaded=true;conflicts.push({id:record.id,status:'deleted',name:record.name});
+    }else if(lost)conflicts.push({id:record.id,status:'conflict',remote:latest,name:latest?.name,sure:lost===true});
+    if(!result.ok&&!result.status)errors.push({id:record.id,error:result.error});
   }
-  conflicts.forEach(sfApplyProjectConflict);sfCachePerRecordCollection('sfProjects',projects);
+  sfCachePerRecordCollection('sfProjects',projects);
+  if(reloaded){renderProjects();if(typeof renderProjectDetails==='function')renderProjectDetails();renderProformas()}
+  sfTellSkippedReceipts(skipped);
+  if(errors.length)sfScheduleSyncRetry();
   if(conflicts.length){
-    renderProjects();if(typeof renderProjectDetails==='function')renderProjectDetails();renderProformas();
-    const names=conflicts.map(item=>item.remote?.name||item.id).join(', ');
+    const names=conflicts.map(item=>item.name||item.id).join(', ');
     setCloudStatus('error','Project updated by another user: '+names);
-    alert('Another team member updated the same Project. The latest shared version has been loaded; please review it before editing again.');
+    const list=test=>conflicts.filter(test).map(item=>item.name||item.id).join(', ');
+    const gone=list(item=>item.status==='deleted'),lost=list(item=>item.status!=='deleted'&&item.sure),maybe=list(item=>item.status!=='deleted'&&!item.sure);
+    if(gone)alert(sfLang(`Deleted on another device, so your last changes were not saved: ${gone}.`,`حُذف المشروع من جهاز آخر، فلم تُحفظ تعديلاتك الأخيرة عليه: ${gone}.`));
+    if(lost)alert(sfLang(`Changed on another device after this page loaded: ${lost}. The latest version is shown now, and your last changes to it (other than receipts) were not saved. Check it, then make your changes again.`,
+      `تغيّر المشروع من جهاز آخر بعد فتح هذه الصفحة: ${lost}. تظهر الآن أحدث نسخة، ولم تُحفظ تعديلاتك الأخيرة عليه (ما عدا التحصيلات). راجعه ثم أعد تعديلك.`));
+    if(maybe)alert(sfLang(`Changed on another device before your changes could be sent: ${maybe}. The latest version is shown now with the receipts recorded here. If you changed anything else in it, check it and make that change again.`,
+      `تغيّر المشروع من جهاز آخر قبل إرسال تعديلاتك: ${maybe}. تظهر الآن أحدث نسخة وعليها التحصيلات المسجلة هنا. إن كنت عدّلت فيه شيئًا آخر فراجعه وأعد التعديل.`));
   }else if(errors.length)setCloudStatus('error','Project sync failed — local changes retained');
-  return {conflicts,errors};
+  return {conflicts,errors,skipped};
 }
 async function sfSyncDirtyInvoices(){
   if(!sfDb||!sfCurrentUser||typeof proformaInvoices==='undefined')return {conflicts:[],errors:[]};
-  const conflicts=[],errors=[];
+  const conflicts=[],errors=[],saved=[];
   for(const record of proformaInvoices.slice()){
     if(!record?.id||sfInvoiceSyncSnapshots.get(record.id)===sfRecordSyncPayloadKey(record))continue;
-    const result=await sfSyncInvoiceRecord(record); sfDirtyMark('invoices',record.id,!!result.pending||(!result.ok&&!result.status&&!(result.error&&sfIsPermanentSyncError(result.error))));
+    let result=await sfSyncInvoiceRecord(record);
+    if(result.status==='conflict'){const own=sfOwnEarlierSave('invoices',record.id,result.remote);if(own)result=own==='saved'?{ok:true}:await sfSyncInvoiceRecord(record)}
+    sfDirtyMark('invoices',record.id,!!result.pending||(!result.ok&&!result.status&&!(result.error&&sfIsPermanentSyncError(result.error))));
     if(!result.ok&&(result.status==='conflict'||result.status==='deleted'))conflicts.push({id:record.id,status:result.status,remote:result.remote});
-    else if(!result.ok&&result.error)errors.push({id:record.id,error:result.error});
+    else if(!result.ok&&!result.status)errors.push({id:record.id,error:result.error});
+    else if(result.ok)saved.push(record.id);
   }
   conflicts.forEach(sfApplyInvoiceConflict);sfCachePerRecordCollection('sfProformaInvoices',proformaInvoices);
+  // An invoice that reached the server later (it was saved without a connection) gets its payment entry in the project now.
+  saved.forEach(id=>{const pi=proformaInvoices.find(item=>item.id===id);if(pi?.projectId)syncProformaToProject(pi)});
+  if(errors.length)sfScheduleSyncRetry();
   if(conflicts.length){
     renderProformas();updateProformaBadge();
     const numbers=conflicts.map(item=>item.remote?.number||item.id).join(', ');
@@ -1086,8 +1116,8 @@ function syncProjectFromQuotation(rec){
 function progressLegacyKey(item){ return (item.sn||'')+'|'+(item.description||''); }
 // Same content whatever the key order (records read back from the database come with their keys reordered).
 function sfSameData(a,b){const norm=v=>Array.isArray(v)?v.map(norm):v&&typeof v==='object'?Object.keys(v).sort().reduce((o,k)=>(o[k]=norm(v[k]),o),{}):v;return JSON.stringify(norm(a))===JSON.stringify(norm(b))}
-function syncProformaToProject(pi){
-  if(!pi.projectId)return null;const p=projects.find(x=>x.id===pi.projectId);if(!p)return null;
+// Puts the invoice's entry and payment in a project; receipts stay. False when the project already says the same.
+function sfPutInvoiceInProject(p,pi){
   p.proformas=Array.isArray(p.proformas)?p.proformas:[];
   p.payments=Array.isArray(p.payments)?p.payments:[];
   const calc=resolvedProformaCalculation(pi);
@@ -1100,10 +1130,15 @@ function syncProformaToProject(pi){
     ...previous,id:previous.id||('pay_'+pi.id),label:'Invoice '+pi.number,amount:calc.grandTotal,date:pi.issueDate,
     sourceProformaId:pi.id,receipts:previous.receipts||[]
   });
-  // Already up to date (the repair at every page open lands here): no new project revision and no upload.
-  if(idx>=0&&payIdx>=0&&sfSameData(p.proformas[idx],entry)&&sfSameData(previous,payEntry))return p;
+  if(idx>=0&&payIdx>=0&&sfSameData(p.proformas[idx],entry)&&sfSameData(previous,payEntry))return false;
   if(idx>=0)p.proformas[idx]=entry;else p.proformas.push(entry);
   if(payIdx>=0)p.payments[payIdx]=payEntry;else p.payments.push(payEntry);
+  return true;
+}
+function syncProformaToProject(pi){
+  if(!pi.projectId)return null;const p=projects.find(x=>x.id===pi.projectId);if(!p)return null;
+  // Already up to date (the repair at every page open lands here): no new project revision and no upload.
+  if(!sfPutInvoiceInProject(p,pi))return p;
   p.updatedAt=new Date().toISOString();saveProjects();if(document.getElementById('proj-grid'))renderProjects();return p;
 }
 async function sfUploadPoFile(file){

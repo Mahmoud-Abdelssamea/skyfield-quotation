@@ -1226,6 +1226,8 @@
 :where(button:not(:disabled),[role="button"]:not([aria-disabled="true"])){transition:scale 160ms cubic-bezier(.23,1,.32,1)}
 :where(button:not(:disabled),[role="button"]:not([aria-disabled="true"])):active{scale:.97}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
+/* A save that is still running: its button waits, so a second click cannot save twice. */
+button[aria-busy="true"]{opacity:.6;cursor:progress}
 /* Short notes above the quotation and invoice lists; the full explanation opens on request. */
 .sf-hint summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;cursor:pointer;list-style:none}
 .sf-hint summary::-webkit-details-marker{display:none}

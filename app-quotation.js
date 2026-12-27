@@ -1291,7 +1291,7 @@ async function saveSavedQuotes(){
   // Pushes only quotations whose content actually changed, each with its own
   // revision check, instead of overwriting the whole shared list — this is
   // what stops one person's save from deleting another person's new quote.
-  const result=await sfSyncDirtyQuotes();sfWarnIfNowhereSaved('quotes',stored);return result;
+  const result=await sfSyncDirtyQuotes();return sfWarnIfNowhereSaved('quotes',stored)?{...result,nowhere:true}:result;
 }
 function updateQuoteBadge(){ const b=document.getElementById('tab-quote-badge'); if(b)b.textContent=savedQuotes.length; }
 function getExportOptionSnapshot(){
@@ -1444,7 +1444,8 @@ function buildQuoteRecordFromCurrent(forceNew=false, forceType){
     updatedAt: new Date().toISOString()
   };
 }
-async function saveCurrentQuotation(forceNew=false, forceType){
+async function saveCurrentQuotation(forceNew=false, forceType){return sfOneSave('quotation','[onclick^="saveCurrentQuotation"]',()=>saveCurrentQuotationNow(forceNew,forceType))}
+async function saveCurrentQuotationNow(forceNew,forceType){
   const actKeys=Object.keys(selActs), eqKeys=Object.keys(selEq);
   if(!actKeys.length&&!eqKeys.length&&!customSOW.length){ alert('No items selected to save.'); return; }
   const isNew=!!forceNew||!activeQuoteId,qnoEl=document.getElementById('qno');
@@ -1453,10 +1454,16 @@ async function saveCurrentQuotation(forceNew=false, forceType){
   const idx=savedQuotes.findIndex(q=>q.id===rec.id);
   if(idx>=0){rec._syncRevision=savedQuotes[idx]._syncRevision; savedQuotes[idx]=rec;} else savedQuotes.unshift(rec);
   activeQuoteId=rec.id;
-  const {conflicts}=await saveSavedQuotes();
+  const result=await saveSavedQuotes(),{conflicts}=result,failed=(result.errors||[]).find(e=>e.id===rec.id);
   renderSavedQuotations(); updateActiveQuoteNote();
   if(conflicts.some(c=>c.id===rec.id)){
     alert('Another team member saved this quotation at the same time. The latest shared version has been loaded — please check it and save again if your changes are still needed.');
+    return;
+  }
+  // Not on the server: say so. A refusal keeps the quotation marked as changed; otherwise this device keeps it and sends it later.
+  if(failed){
+    if(!sfIsPermanentSyncError(failed.error))sfMarkQuoteClean();
+    if(!result.nowhere)sfTellUnsent(rec.type==='invoice'?['Invoice quotation '+rec.number,'عرض سعر الفاتورة '+rec.number]:['Quotation '+rec.number,'عرض السعر '+rec.number],failed.error);
     return;
   }
   sfMarkQuoteClean();

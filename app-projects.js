@@ -82,7 +82,7 @@ function saveProjects(){
   updateSidebarCounts();
   if(document.body.dataset.module==='dashboard') renderDashboard();
   const upload=sfSyncDirtyProjects();
-  return stored?upload:Promise.resolve(upload).then(result=>{sfWarnIfNowhereSaved('projects',stored);return result});
+  return stored?upload:Promise.resolve(upload).then(result=>sfWarnIfNowhereSaved('projects',stored)?{...result,nowhere:true}:result);
 }
 function sfProjectFilterValues(){const v=id=>(document.getElementById(id)||{value:''}).value;return{status:v('pf-status'),client:v('pf-client'),from:v('pf-from'),to:v('pf-to'),collect:v('pf-collect')}}
 function sfProjectPassesFilters(p,f){
@@ -323,8 +323,9 @@ function renderProjectDetailsPanel(p,m){
   </div></div></div></div>`;
 }
 function openProjectDocument(projectId,index){const p=projects.find(x=>x.id===projectId);if(p)sfOpenDocumentRecord((p.docs||[])[index])}
+let pmBasePays=[]; // the project's payments when the editor was opened (sfMergeEditorPayments)
 function openProjModal(id){
-  pmTempPOs=[]; pmTempPays=[]; pmTempDocs=[]; pmTempComms=[];
+  pmTempPOs=[]; pmTempPays=[]; pmBasePays=[]; pmTempDocs=[]; pmTempComms=[];
   const p = id ? projects.find(x=>x.id===id) : null;
   document.getElementById('pm-id').value = id||'';
   document.getElementById('pm-name').value = p?p.name:'';
@@ -337,7 +338,7 @@ function openProjModal(id){
   document.getElementById('pm-commission-amt').value = p?(p.commissionAmount||0):0;
   document.getElementById('pm-notes').value = p?p.notes:'';
   document.getElementById('proj-modal-title').textContent = id?'Edit Project':'New Project';
-  if(p){ pmTempPOs=[...p.pos]; pmTempPays=p.payments.map(x=>({...x})); pmTempDocs=p.docs.map(x=>({...x})); pmTempComms=(p.commissions||[]).map(x=>({...x})); }
+  if(p){ pmTempPOs=[...p.pos]; pmTempPays=p.payments.map(x=>({...x})); pmBasePays=deepClone(p.payments); pmTempDocs=p.docs.map(x=>({...x})); pmTempComms=(p.commissions||[]).map(x=>({...x})); }
   renderPmLists();pmShowContractNet();
   ['pm-po-input','pm-po-date','pm-po-amount','pm-po-file'].forEach(id=>{const el=document.getElementById(id);if(el)el.value=''}); // never carry a PO from the previous projectdelete document.getElementById('pm-commission-amt').dataset.auto;
   document.getElementById('proj-modal-overlay').classList.add('open');
@@ -451,7 +452,13 @@ function addProjItem(type){
   renderPmLists();
 }
 
-async function saveProjModal(){
+// After a save that leaves the editor open: show the payments as they are now, so saving again never brings back an older copy.
+function pmRefreshPayments(id){
+  const p=projects.find(x=>x.id===id);if(!p)return;
+  pmTempPays=sfMergeEditorPayments(pmBasePays,pmTempPays,p.payments).list;pmBasePays=deepClone(p.payments);renderPmLists();
+}
+async function saveProjModal(){return sfOneSave('project','#proj-modal-overlay [onclick^="saveProjModal"]',saveProjModalNow)}
+async function saveProjModalNow(){
   const name=document.getElementById('pm-name').value.trim();
   if(!name){alert('Project name is required.');return;}
   // A PO typed or chosen but not yet added with "+ Add PO" is added now instead of being lost.
@@ -461,7 +468,7 @@ async function saveProjModal(){
     const before=pmTempPOs.length;await sfPmAddPo();if(pmTempPOs.length===before)return;
   }
   const id=document.getElementById('pm-id').value || 'proj_'+Date.now();
-  const oldProject=projects.find(p=>p.id===id)||{};
+  const current=projects.find(p=>p.id===id),oldProject=current||{},pays=sfMergeEditorPayments(pmBasePays,pmTempPays,current?current.payments:pmBasePays);
   const proj={
     ...oldProject,
     id, name,
@@ -475,7 +482,7 @@ async function saveProjModal(){
     commissions: [...pmTempComms],
     notes: document.getElementById('pm-notes').value.trim(),
     pos: [...pmTempPOs],
-    payments: pmTempPays.map(sfNormalizePaymentRecord),
+    payments: pays.list,
     docs: [...pmTempDocs],
     quotes: (projects.find(p=>p.id===id)||{}).quotes || [],
     proformas: (projects.find(p=>p.id===id)||{}).proformas || [],
@@ -483,12 +490,11 @@ async function saveProjModal(){
   };
   const idx=projects.findIndex(p=>p.id===id);
   if(idx>=0) projects[idx]=proj; else projects.unshift(proj);
+  document.getElementById('pm-id').value=id; // saving again updates this project instead of making another one
+  pays.added.forEach(({payment,receipt})=>sfReceiptsNote(id,payment,[receipt]));sfTellSkippedReceipts(pays.skipped);
   const syncResult=await saveProjects();renderProjects();
-  if(syncResult.conflicts.some(item=>item.id===id))return;
-  if(syncResult.errors.some(item=>item.id===id)){
-    alert('The Project remains in the local cache, but it could not be saved to the shared database. Please keep this window open and retry after the connection is restored.');
-    return;
-  }
+  const lost=syncResult.conflicts.some(item=>item.id===id),failed=syncResult.errors.some(item=>item.id===id);
+  if(lost||failed){pmRefreshPayments(id);sfTellProjectSave(syncResult,id,['Project '+name,'المشروع '+name]);return;}
   closeProjModal();
 }
 

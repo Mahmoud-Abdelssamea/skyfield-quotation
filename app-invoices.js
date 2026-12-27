@@ -145,10 +145,10 @@ function createInvoiceFromQuotation(id){
 }
 function fmtPiSAR(n){ return 'SAR '+fmtMoney(n); }
 function saveProformaStore(){
-  sfCachePerRecordCollection('sfProformaInvoices',proformaInvoices); // a full browser does not stop the upload below
+  const stored=sfCachePerRecordCollection('sfProformaInvoices',proformaInvoices); // a full browser does not stop the upload below
   updateSidebarCounts();
   if(document.body.dataset.module==='dashboard') renderDashboard();
-  return sfSyncDirtyInvoices();
+  return sfSyncDirtyInvoices().then(result=>sfWarnIfNowhereSaved('invoices',stored)?{...result,nowhere:true}:result);
 }
 function updateProformaBadge(){ const b=document.getElementById('tab-pi-badge'); if(b)b.textContent=proformaInvoices.length; }
 async function nextProformaNumber(reserve=false){return sfGetDocumentNumber('invoice',reserve)}
@@ -501,8 +501,12 @@ function sfInvoicedForQuote(src,excludeId){
   if(!src)return 0;
   return roundMoney(proformaInvoices.reduce((sum,p)=>p&&p.id!==excludeId&&(p.sourceQuoteId||'')===(src.id||'')?sum+(parseFloat(resolvedProformaCalculation(p).grandTotal)||0):sum,0));
 }
+function piQuotationFull(calc){
+  const quote=piWorkingSource?.issuedSnapshot?savedQuotes.find(q=>q.id===piWorkingSource.id):null;
+  return roundMoney(quote?.snapshot?calculateProforma(quote.snapshot,{basis:'full',includeOptional:document.getElementById('pi-include-optional').checked}).fullGrandTotal:calc.fullGrandTotal);
+}
 function piInvoicedStatus(calc){
-  const before=sfInvoicedForQuote(piWorkingSource,document.getElementById('pi-id').value),full=roundMoney(calc.fullGrandTotal);
+  const before=sfInvoicedForQuote(piWorkingSource,document.getElementById('pi-id').value),full=piQuotationFull(calc);
   return {before,full,remaining:roundMoney(Math.max(0,full-before)),after:roundMoney(before+(parseFloat(calc.grandTotal)||0))};
 }
 function piRenderInvoicedNote(calc){
@@ -513,6 +517,32 @@ function piRenderInvoicedNote(calc){
       :`<span>Already invoiced for this quotation: <strong>${fmtPiSAR(s.before)}</strong> of ${fmtPiSAR(s.full)} (incl. VAT) · Remaining: <strong>${fmtPiSAR(s.remaining)}</strong></span>`)
     +(s.before>0&&s.remaining>0.005?`<button type="button" onclick="piFillRemaining()">${ar?'فوترة المتبقي':'Invoice the remaining'} ${fmtPiSAR(s.remaining)}</button>`:'')
     +(over?`<div class="pi-invoiced-warn">${ar?`بهذه الفاتورة يصبح الإجمالي ${fmtPiSAR(s.after)}، أي أكثر من قيمة العرض.`:`With this invoice the total becomes ${fmtPiSAR(s.after)}, more than the quotation.`}</div>`:'');
+}
+// An issued invoice keeps the quotation as it was when it was issued (issuedSnapshot). It used to be priced again from the
+// current quotation whenever it was opened and saved, so changing a note could change the amount of a paid invoice.
+// When the quotation changed since, the form shows both amounts and a button to use the current one on purpose.
+function piQuotationChanged(issued,current){
+  const all={basis:'full',includeOptional:true},a=calculateProforma(issued,all),b=calculateProforma(current,all);
+  return !sfSameData({items:a.lineItems,totals:a.fullTotals},{items:b.lineItems,totals:b.fullTotals});
+}
+function piRenderPriceNote(){
+  const el=document.getElementById('pi-price-note');if(!el)return;
+  const src=piWorkingSource,quote=src?.issuedSnapshot?savedQuotes.find(q=>q.id===src.id):null;
+  if(!quote?.snapshot||!piQuotationChanged(src.issuedSnapshot,quote.snapshot)){el.innerHTML='';return}
+  const opts=currentPiOptions(),issued=calculateProforma(src.issuedSnapshot,opts).grandTotal,current=calculateProforma(quote.snapshot,opts).grandTotal;
+  const ar=sfUiLanguage==='ar',same=Math.abs(issued-current)<0.005,no=escHtml(quote.number||''),A=`<strong>${fmtPiSAR(issued)}</strong>`,B=`<strong>${fmtPiSAR(current)}</strong>`;
+  const text=src.usesCurrent
+    ?(ar?`هذه الفاتورة محسوبة الآن من عرض السعر ${no} الحالي: ${B}. وبأسعار وقت الإصدار كانت ${A}.`:`This invoice is now priced from the current quotation ${no}: ${B}. At its issued prices it was ${A}.`)
+    :same?(ar?`تغيّرت بنود عرض السعر ${no} بعد إصدار هذه الفاتورة. تبقى الفاتورة على بنودها وقت الإصدار، والمبلغ لا يتغير: ${A}.`:`Quotation ${no} changed after this invoice was issued. The invoice keeps its issued items; the amount is the same: ${A}.`)
+    :(ar?`تغيّر عرض السعر ${no} بعد إصدار هذه الفاتورة. تبقى الفاتورة على أسعارها وقت الإصدار: ${A}. وبأسعار العرض الحالي تصبح ${B}.`:`Quotation ${no} changed after this invoice was issued. The invoice keeps its issued prices: ${A}. At the current quotation prices it would be ${B}.`);
+  const button=src.usesCurrent?(ar?'الرجوع إلى أسعار وقت الإصدار':'Back to the issued prices'):same?(ar?'استخدام بنود العرض الحالي':'Use the current quotation items'):(ar?'استخدام أسعار العرض الحالي':'Use the current quotation prices');
+  el.innerHTML=`<span>${text}</span><button type="button" onclick="piUseCurrentQuotation(${src.usesCurrent?'false':'true'})">${button}</button>`;
+}
+function piUseCurrentQuotation(on){
+  const src=piWorkingSource,quote=src?.issuedSnapshot?savedQuotes.find(q=>q.id===src.id):null;if(!quote?.snapshot)return;
+  piWorkingSource={...src,usesCurrent:!!on,snapshot:on?quote.snapshot:src.issuedSnapshot};
+  if(document.getElementById('pi-basis').value==='progress')renderPiProgressRows();
+  recalcProformaModal();
 }
 // Fills the exact remaining balance (incl. VAT) as a fixed amount, so the invoices add up to the quotation total.
 function piFillRemaining(){
@@ -526,7 +556,7 @@ function recalcProformaModal(){
   if(!piWorkingSource)return;
   updatePiBasisUI();
   const calc=calculateProforma(piWorkingSource.snapshot||piWorkingSource.quoteSnapshot||{},currentPiOptions());
-  piRenderInvoicedNote(calc);
+  piRenderInvoicedNote(calc);piRenderPriceNote();
   if(currentPiOptions().basis==='progress'){
     const rowsMap={};(calc.lineItems||[]).forEach(li=>{rowsMap[progressItemKey(li)]=li;});
     let lower=0;
@@ -570,7 +600,10 @@ function recalcProformaModal(){
   }
   return calc;
 }
+// Counts the times the invoice form was opened or closed, so a save that finishes later never touches another invoice's form.
+let piSession=0;
 function clearPiModal(){
+  piSession++;
   ['pi-id','pi-source-id','pi-number','pi-date','pi-client','pi-client-vat','pi-client-address','pi-attention','pi-client-tel','pi-client-email','pi-project','pi-subject','pi-quote-ref','pi-po-ref','pi-payment-desc','pi-notes','pi-fixed-amount'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
   document.getElementById('pi-basis').value='full';document.getElementById('pi-percentage').value='10';document.getElementById('pi-fixed-mode').value='beforeVat';document.getElementById('pi-include-optional').checked=false;
   document.getElementById('pi-progress-wrap').innerHTML='';document.getElementById('pi-progress-wrap').style.display='none';
@@ -613,11 +646,12 @@ function editProforma(id){
   clearPiModal();activeProformaId=id;
   const savedSrc=savedQuotes.find(q=>q.id===pi.sourceQuoteId);
   const src=savedSrc||{id:pi.sourceQuoteId,number:pi.sourceQuotation,type:'quotation',snapshot:pi.quoteSnapshot,projectId:pi.projectId};
+  const issued=pi.quoteSnapshot&&Object.keys(pi.quoteSnapshot).length?pi.quoteSnapshot:null;
   if(savedSrc&&!savedSrc.projectId&&pi.projectId&&projects.find(p=>p.id===pi.projectId)){
     savedSrc.projectId=pi.projectId;saveSavedQuotes();
   }
   if(!canCreateProformaFromQuote(src)){alert('This Proforma Invoice must be linked to an existing Project before it can be edited. Use “Link Project” first.');return;}
-  piWorkingSource=src;
+  piWorkingSource=issued?{...src,snapshot:issued,issuedSnapshot:issued}:src;
   const map={
     'pi-id':pi.id,'pi-source-id':pi.sourceQuoteId,'pi-number':pi.number,'pi-date':pi.issueDate,'pi-client':pi.clientName,'pi-client-vat':pi.clientVat,
     'pi-client-address':pi.clientAddress,'pi-attention':pi.attention,'pi-client-tel':pi.clientTel,'pi-client-email':pi.clientEmail,'pi-project':pi.projectName,
@@ -643,7 +677,7 @@ function editProforma(id){
   document.getElementById('pi-payment-desc').value=pi.paymentDescription||'';recalcProformaModal();
   document.getElementById('pi-modal-overlay').classList.add('open');
 }
-function closeProformaModal(){document.getElementById('pi-modal-overlay').classList.remove('open');piWorkingSource=null;}
+function closeProformaModal(){piSession++;document.getElementById('pi-modal-overlay').classList.remove('open');piWorkingSource=null;}
 function handleProformaImage(input,type){
   const f=input.files&&input.files[0];if(!f)return;
   if(!f.type.startsWith('image/')){alert('Please choose an image file.');input.value='';return;}
@@ -682,22 +716,26 @@ function validateProforma(calc){
   if(calc.grandTotal<0||!Number.isFinite(calc.grandTotal))return 'The total calculation is invalid.';
   return '';
 }
-async function saveProforma(openPreview){
+async function saveProforma(openPreview){return sfOneSave('proforma','#pi-modal-overlay [onclick^="saveProforma"]',()=>saveProformaNow(openPreview))}
+async function saveProformaNow(openPreview){
   if(!piWorkingSource)return;
+  const session=piSession,left=()=>session!==piSession; // the form was closed while a question or the number was awaited
   if(!canCreateProformaFromQuote(piWorkingSource)){alert('A Proforma Invoice can only be saved for a quotation linked to an existing Project.');return;}
   const existingId=document.getElementById('pi-id').value,piNoEl=document.getElementById('pi-number');
   const autoNumber=()=>!existingId&&/^SF-PI-\d{4}-\d+$/i.test(piNoEl.value.trim())&&!sfReservedDocumentNumbers.has(piNoEl.value.trim());
   // A colleague may have used the suggested number meanwhile: suggest the next one (nothing is reserved yet).
-  if(autoNumber()&&proformaInvoices.some(p=>String(p.number||'').toLowerCase()===piNoEl.value.trim().toLowerCase()))piNoEl.value=await nextProformaNumber(false);
+  if(autoNumber()&&proformaInvoices.some(p=>String(p.number||'').toLowerCase()===piNoEl.value.trim().toLowerCase())){const suggested=await nextProformaNumber(false);if(left())return;piNoEl.value=suggested}
   const opts=currentPiOptions(),calc=calculateProforma(piWorkingSource.snapshot||piWorkingSource.quoteSnapshot||{},opts),err=validateProforma(calc);if(err){alert(err);return;}
-  const src=piWorkingSource, old=existingId?proformaInvoices.find(p=>p.id===existingId):null;
+  const src=piWorkingSource;
   const inv=piInvoicedStatus(calc),q=src.number||src.snapshot?.meta?.qno||'';
   if(inv.after>inv.full+0.01&&!(await sfConfirm({title:sfLang('This invoice goes past the quotation total. Continue?','هذه الفاتورة تتجاوز قيمة العرض. هل تريد المتابعة؟'),message:sfUiLanguage==='ar'
     ?`تمت فوترة ${fmtPiSAR(inv.before)} من ${fmtPiSAR(inv.full)} على عرض السعر ${q}. هذه الفاتورة (${fmtPiSAR(calc.grandTotal)}) تجعل الإجمالي ${fmtPiSAR(inv.after)}، أي أكثر من قيمة العرض.\n\n(مثلاً إيجار شهري يُفوتر على نفس العرض)`
     :`Already invoiced against quotation ${q}: ${fmtPiSAR(inv.before)} of ${fmtPiSAR(inv.full)}. This invoice (${fmtPiSAR(calc.grandTotal)}) brings the total to ${fmtPiSAR(inv.after)}, more than the quotation.\n\n(For example, a monthly rental invoiced against the same quotation.)`,
     ok:sfLang('Save invoice','حفظ الفاتورة')})))return;
+  if(left())return;
   // The number is reserved only once the form is complete, so a failed check or a closed dialog skips no number.
-  if(autoNumber())piNoEl.value=await nextProformaNumber(true);
+  if(autoNumber()){const reserved=await nextProformaNumber(true);if(left())return;piNoEl.value=reserved}
+  const old=existingId?proformaInvoices.find(p=>p.id===existingId):null; // read after the waits: a background save may have replaced it
   const rec={
     id:existingId||('pi_'+Date.now()),type:'proforma',number:document.getElementById('pi-number').value.trim(),issueDate:document.getElementById('pi-date').value,
     clientName:document.getElementById('pi-client').value.trim(),clientAddress:document.getElementById('pi-client-address').value.trim(),clientVat:document.getElementById('pi-client-vat').value.trim(),
@@ -716,14 +754,14 @@ async function saveProforma(openPreview){
   };
   const idx=proformaInvoices.findIndex(p=>p.id===rec.id);if(idx>=0)proformaInvoices[idx]=rec;else proformaInvoices.unshift(rec);
   commitProformaSequence(rec.number);activeProformaId=rec.id;
+  // From here the form belongs to this invoice: saving again updates it instead of making another one.
+  document.getElementById('pi-id').value=rec.id;document.getElementById('pi-modal-title').textContent='Edit Proforma Invoice '+rec.number;
   const syncResult=await saveProformaStore();updateProformaBadge();
   if(syncResult.conflicts.some(item=>item.id===rec.id))return;
-  if(syncResult.errors.some(item=>item.id===rec.id)){
-    alert('The Proforma Invoice remains in the local cache, but it could not be saved to the shared database. Please keep this window open and retry after the connection is restored.');
-    return;
-  }
+  const failed=syncResult.errors.find(item=>item.id===rec.id);
+  if(failed){renderProformas();if(!syncResult.nowhere)sfTellUnsent(['Proforma Invoice '+rec.number,'الفاتورة المبدئية '+rec.number],failed.error);return;}
   if(rec.projectId)syncProformaToProject(rec);
-  renderProformas();closeProformaModal();
+  renderProformas();if(!left())closeProformaModal();
   if(openPreview)previewProforma(rec.id);else alert('Proforma Invoice saved: '+rec.number);
 }
 function getInvoicePaymentRecord(projectId,sourceProformaId){
@@ -733,26 +771,34 @@ function getInvoicePaymentRecord(projectId,sourceProformaId){
   return{project,payment:project.payments[index],index};
 }
 function invoicePaymentStatus(pi){const rec=pi&&pi.projectId?getInvoicePaymentRecord(pi.projectId,pi.id):null;return rec?.payment?.status||'pending'}
+function sfRenderPayments(){renderProjects();renderProformas();if(document.body.dataset.module==='dashboard')renderDashboard()}
 async function recordInvoicePayment(projectId,sourceProformaId){
   const rec=getInvoicePaymentRecord(projectId,sourceProformaId);if(!rec){alert('The linked payment record could not be found. Update the Project link for this invoice and try again.');return}
-  const{project,payment}=rec,remaining=paymentRemainingAmount(payment);if(remaining<=0.005){alert('This invoice is already fully paid.');return}
+  const{payment}=rec,remaining=paymentRemainingAmount(payment);if(remaining<=0.005){alert('This invoice is already fully paid.');return}
   // One form (dialogs.js): amount checked against the balance, date from a date picker, method from a list.
   const entry=await sfAskPayment({remaining,title:'Record payment received'});if(!entry)return;
-  const {amount,date,reference,method}=entry;
-  payment.receipts=Array.isArray(payment.receipts)?payment.receipts:[];
-  payment.receipts.push({id:'rcpt_'+Date.now()+'_'+Math.floor(Math.random()*10000),amount:roundMoney(amount),date,reference,method,createdAt:new Date().toISOString()});
-  Object.assign(payment,sfNormalizePaymentRecord(payment));payment.receivedDate=date;payment.paymentReference=reference;payment.paymentMethod=method;
-  project.updatedAt=new Date().toISOString();saveProjects();renderProjects();renderProformas();if(document.body.dataset.module==='dashboard')renderDashboard();
+  const receipt={id:'rcpt_'+Date.now()+'_'+Math.floor(Math.random()*10000),amount:roundMoney(entry.amount),date:entry.date,reference:entry.reference,method:entry.method,createdAt:new Date().toISOString()};
+  // The project may have been refreshed while the form was open: put the receipt on the project as it is now.
+  const now=getInvoicePaymentRecord(projectId,sourceProformaId);if(!now){sfTellSkippedReceipts([{payment,receipt,reason:'gone'}]);renderProformas();return}
+  const put=sfPutReceipt(now.payment,receipt,payment);
+  if(put.status!=='added'){sfTellSkippedReceipts([{payment:now.payment,receipt,reason:put.status,left:put.left}]);renderProjects();renderProformas();return}
+  now.project.payments[now.index]=put.payment;now.project.updatedAt=new Date().toISOString();
+  sfReceiptsNote(projectId,put.payment,[receipt]);
+  const saving=saveProjects();sfRenderPayments();
+  const invoice=(proformaInvoices.find(x=>x.id===sourceProformaId)||{}).number||payment.label||'';
+  sfTellProjectSave(await saving,projectId,[`The receipt of ${fmtPiSAR(receipt.amount)} on invoice ${invoice}`,`تحصيل ${fmtPiSAR(receipt.amount)} على الفاتورة ${invoice}`]);
 }
 async function setInvoicePaymentStatus(projectId,sourceProformaId,newStatus){
   if(newStatus==='paid')return recordInvoicePayment(projectId,sourceProformaId);
   const rec=getInvoicePaymentRecord(projectId,sourceProformaId);if(!rec){alert('The linked payment record could not be found.');return}
-  const{project,payment}=rec,ar=sfUiLanguage==='ar',received=paymentReceivedAmount(payment),number=(proformaInvoices.find(x=>x.id===sourceProformaId)||{}).number||payment.label||'';
+  const{payment}=rec,ar=sfUiLanguage==='ar',received=paymentReceivedAmount(payment),number=(proformaInvoices.find(x=>x.id===sourceProformaId)||{}).number||payment.label||'';
   if(!(await sfConfirm({title:ar?`إرجاع الفاتورة ${number} إلى غير مدفوعة؟`:`Mark invoice ${number} as not paid?`,
     message:ar?`سيتم مسح ${received>0?'الإيصالات المسجلة بقيمة '+fmtPiSAR(received):'حالة الدفع'}. استخدم هذا فقط إذا سُجّلت الدفعة بالخطأ.`:`This clears ${received>0?'the recorded receipt(s) of '+fmtPiSAR(received):'the paid status'}. Use this only if the payment was recorded by mistake.`,
     ok:ar?'إرجاع إلى غير مدفوعة':'Mark as not paid',danger:true})))return;
-  payment.receipts=[];payment.receivedAmount=0;payment.status='pending';payment.receivedDate='';payment.paymentReference='';payment.paymentMethod='';
-  project.updatedAt=new Date().toISOString();saveProjects();renderProjects();renderProformas();if(document.body.dataset.module==='dashboard')renderDashboard();
+  const now=getInvoicePaymentRecord(projectId,sourceProformaId);if(!now){alert('The linked payment record could not be found.');return} // refreshed while the question was open
+  Object.assign(now.payment,{receipts:[],receivedAmount:0,status:'pending',receivedDate:'',paymentReference:'',paymentMethod:''});
+  now.project.updatedAt=new Date().toISOString();const saving=saveProjects();sfRenderPayments();
+  sfTellProjectSave(await saving,projectId,[`"Not paid" on invoice ${number}`,`إرجاع الفاتورة ${number} إلى غير مدفوعة`]);
 }
 function invoiceStatusActionHtml(projectId,sourceProformaId,status){
   if(!projectId||!sourceProformaId)return'';
@@ -985,10 +1031,10 @@ async function pmTogglePaymentStatus(index){
   if(pay.status==='paid'){
     if(!(await sfConfirm({title:sfUiLanguage==='ar'?`إرجاع ${pay.label||'الدفعة'} إلى غير مدفوعة؟`:`Mark ${pay.label||'this payment'} as not paid?`,
       message:sfUiLanguage==='ar'?`سيتم مسح الإيصالات المسجلة بقيمة ${fmtPiSAR(paymentReceivedAmount(pay))} عند حفظ المشروع.`:`The recorded receipt(s) of ${fmtPiSAR(paymentReceivedAmount(pay))} are cleared when you save the project.`,
-      ok:sfLang('Mark as not paid','إرجاع إلى غير مدفوعة'),danger:true})))return;pay.receipts=[];
+      ok:sfLang('Mark as not paid','إرجاع إلى غير مدفوعة'),danger:true})))return;Object.assign(pay,{receipts:[],status:'pending',receivedDate:'',paymentReference:'',paymentMethod:''});
   }else{
     const entry=await sfAskPayment({remaining:paymentRemainingAmount(pay),title:'Record payment received'});if(!entry)return;
-    pay.receipts=Array.isArray(pay.receipts)?pay.receipts:[];pay.receipts.push({id:'rcpt_'+Date.now(),amount:roundMoney(entry.amount),date:entry.date,reference:entry.reference,method:entry.method,createdAt:new Date().toISOString()});
+    pay.receipts=Array.isArray(pay.receipts)?pay.receipts:[];pay.receipts.push({id:'rcpt_'+Date.now()+'_'+Math.floor(Math.random()*10000),amount:roundMoney(entry.amount),date:entry.date,reference:entry.reference,method:entry.method,createdAt:new Date().toISOString()});
   }
   pmTempPays[index]=sfNormalizePaymentRecord(pay);renderPmLists();
 }
