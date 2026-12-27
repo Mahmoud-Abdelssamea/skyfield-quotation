@@ -174,7 +174,7 @@ window.eqSetLanguage=function(language){setLanguage(language);eqRenderBanner();}
 .eq-embedded .modal-bg,.eq-embedded .print-bg{top:var(--eq-vt,0px);bottom:auto;height:var(--eq-vh,100vh);padding:12px;background:rgba(15,23,42,.55)}
 .eq-embedded .modal,.eq-embedded .print-modal{max-height:calc(var(--eq-vh,100vh) - 24px)}
 .eq-embedded .print-modal{width:820px;max-width:96vw}
-.eq-embedded .toast{bottom:auto;top:calc(var(--eq-vt,0px) + var(--eq-vh,100vh) - 72px)}
+.eq-embedded .toast{bottom:auto;top:calc(var(--eq-vt,0px) + var(--eq-vh,100vh) - 28px);transform:translate(-50%,-100%)}
 @media(max-width:760px){.eq-embedded .page{padding:0 0 10px}}
 </style>
 <meta charset="UTF-8">
@@ -322,7 +322,7 @@ select{cursor:pointer}
 .search-bar input{flex:1 1 240px;max-width:380px;background:#fff}
 
 /* Toast */
-.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:var(--dark);color:#fff;padding:12px 24px;border-radius:30px;font-size:13px;font-weight:600;z-index:999;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:var(--dark);color:#fff;padding:12px 24px;border-radius:22px;font-size:13px;font-weight:600;line-height:1.7;text-align:center;box-sizing:border-box;width:max-content;max-width:min(560px,calc(100% - 24px));z-index:999;opacity:0;transition:opacity .3s;pointer-events:none}
 .toast.show{opacity:1}
 
 /* Inventory */
@@ -1630,6 +1630,8 @@ const AR_TO_EN=Object.freeze({"وضع المعاينة: التسجيل ما زا
   "إضافة مستلم جديد":"Add new recipient",
   "لا يمكن تعديل مدير المخزن الافتراضي":"The default warehouse manager cannot be edited",
   "تعذر الاتصال بـ Supabase؛ لم يُحفظ المستلم":"Could not reach Supabase; the recipient was not saved",
+  "لا يمكن حذف المستلم لأن له حسابًا نشطًا. على المدير إلغاء دوره (موظف أو محاسب) من صفحة «المستخدمون والصلاحيات» أولًا.":"This recipient cannot be deleted because they have an active account. The administrator must first remove their role (Employee or Accountant) on the Users & Permissions page.",
+  "المستلم غير موجود (ربما حُذف). أعد فتح الصفحة.":"Recipient not found (it may have been deleted). Open the page again.",
   "تعذر الاتصال بـ Supabase؛ لم يُحذف المستلم":"Could not reach Supabase; the recipient was not deleted",
   "تعذر الاتصال بـ Supabase؛ لم يُحذف الجهاز":"Could not reach Supabase; the device was not deleted",
   "تعذر قراءة جلسة الدخول":"Could not read the sign-in session",
@@ -1763,6 +1765,7 @@ function translateRuntimeText(value){
     [/^الجهاز (.+) انتقل لشخص آخر منذ فتحت الصفحة\. تم تحديث البيانات، راجع وحاول مرة أخرى\.$/,(_,id)=>`Device ${id} moved to someone else since you opened the page. The data was refreshed; check and try again.`],
     [/^الجهاز (.*) غير موجود$/,(_,id)=>`Device ${id} not found`],
     [/^لا يمكن حذف المستلم لأن معه (\d*) جهاز\. سجّل استلامها أولًا\.$/,(_,n)=>`This recipient cannot be deleted because they hold ${n} devices. Record their return first.`],
+    [/^لا يمكن حذف المستلم لأن له ملفات في مكتبة المستندات \(العدد: (\d*)\)\. على مسؤول المستندات حذفها من المكتبة أولًا\.$/,(_,n)=>`This recipient cannot be deleted because they have files in the documents library (${n}). The documents officer must delete them from the library first.`],
     [/^هل أنت متأكد من حذف السجل (.+)؟ ستعود أجهزته إلى حالتها قبل هذه الحركة\.$/,(_,id)=>`Are you sure you want to delete record ${id}? Its devices will return to how they were before this movement.`],
     [/^هل أنت متأكد من حذف الجهاز (.+)؟$/,(_,id)=>`Are you sure you want to delete device ${id}?`],
     [/^لا توجد سجلات تطابق البحث$/,()=>`No records match the search`],
@@ -2042,7 +2045,10 @@ function rpcErrorMessage(error){
     DEVICE_NOT_FOUND:`الجهاز ${arg||''} غير موجود`,DUPLICATE_DEVICE:'لا يمكن اختيار الجهاز نفسه أكثر من مرة',
     MOVEMENT_NOT_LATEST:'لا يمكن ذلك لأن أحد أجهزة هذه الحركة انتقل بعدها في حركة أحدث. عدّل أو احذف الحركة الأحدث أولًا.',
     MOVEMENT_CHANGED:'عُدّلت هذه الحركة من مستخدم آخر. تم تحديث البيانات، افتحها من جديد.',MOVEMENT_NOT_FOUND:'الحركة غير موجودة (ربما حُذفت). تم تحديث البيانات.',
-    RECIPIENT_HAS_DEVICES:`لا يمكن حذف المستلم لأن معه ${arg||''} جهاز. سجّل استلامها أولًا.`,NAME_EXISTS:'يوجد مستلم بنفس الاسم',NAME_RESERVED:'هذا الاسم محجوز لمدير المخزن',
+    RECIPIENT_HAS_DEVICES:`لا يمكن حذف المستلم لأن معه ${arg||''} جهاز. سجّل استلامها أولًا.`,
+    RECIPIENT_HAS_FILES:`لا يمكن حذف المستلم لأن له ملفات في مكتبة المستندات (العدد: ${arg||''}). على مسؤول المستندات حذفها من المكتبة أولًا.`,
+    RECIPIENT_ACTIVE_ACCOUNT:'لا يمكن حذف المستلم لأن له حسابًا نشطًا. على المدير إلغاء دوره (موظف أو محاسب) من صفحة «المستخدمون والصلاحيات» أولًا.',
+    RECIPIENT_NOT_FOUND:'المستلم غير موجود (ربما حُذف). أعد فتح الصفحة.',NAME_EXISTS:'يوجد مستلم بنفس الاسم',NAME_RESERVED:'هذا الاسم محجوز لمدير المخزن',
     DEVICE_CONFLICT:'عُدّل الجهاز من مستخدم آخر منذ فتحت النافذة. تم تحديث البيانات، افتح الجهاز من جديد.',DEVICE_EXISTS:'رقم الجهاز موجود مسبقاً',
     DEVICE_WITH_PERSON:'لا يمكن حذف جهاز عند مستخدم',RECIPIENT_REQUIRED:'الرجاء اختيار المستلم',DEVICES_REQUIRED:'الرجاء اختيار جهاز واحد على الأقل',
     PARTY_REQUIRED:'اكتب اسم العميل أو الجهة',PARTY_IS_RECIPIENT:'هذا الاسم في قائمة المستلمين؛ اختر نوع الحركة «مهندس»',
@@ -3544,10 +3550,12 @@ async function loadXlsx(){
   catch(_){toast('تعذر تحميل أداة Excel. تحقق من الاتصال وحاول مرة أخرى.');return false;}
 }
 
+// A long message stays long enough to be read, and an earlier message's timer does not hide a newer one.
+let toastTimer=0;
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = translateRuntimeText(msg); el.classList.add('show');
-  setTimeout(()=>el.classList.remove('show'),2500);
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),Math.max(2500,el.textContent.length*70));
 }
 
 // Close modals on bg click
