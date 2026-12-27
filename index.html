@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SKY FIELD – Management System v29</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261227-saves">
+<link rel="stylesheet" href="styles.css?v=20261227-invlang">
 <script src="supabase-js-2.117.2.js"></script>
 <script src="equipment-library.js?v=20261031-confirm"></script><script src="sync-safety.js?v=20261227-saves"></script><script src="dialogs.js?v=20261102-forms"></script>
 <script>
@@ -1035,15 +1035,16 @@
 <!-- PROFORMA INVOICE PREVIEW MODAL -->
 <div id="proforma-preview">
   <button class="preview-close" onclick="closeProformaPreview()">✕</button>
+  <div class="pi-lang" role="group" aria-label="Invoice language / لغة الفاتورة"><button type="button" data-pi-lang="en" aria-pressed="true" onclick="sfSetInvoicePrintLang('en')">English</button><button type="button" lang="ar" data-pi-lang="ar" aria-pressed="false" onclick="sfSetInvoicePrintLang('ar')">العربية</button></div>
   <div class="pi-preview-doc" id="pi-preview-doc"></div>
   <div class="preview-actions" style="text-align:center;margin-top:16px">
     <button class="btn-primary" onclick="sfPrintWithSuggestedName('proforma')">🖨 Print / Save as PDF</button>
   </div>
 </div>
 
-<script src="i18n-ar.js?v=20261212-relay"></script><script src="i18n-ar-commercial.js?v=20261124-analytics"></script><script src="app-common.js?v=20261117-progress"></script><script src="app-cloud.js?v=20261227-saves"></script><script src="app-ui.js?v=20261030-design"></script><script src="app-quotation.js?v=20261227-saves"></script><script src="app-projects.js?v=20261227-saves"></script><script src="app-invoices.js?v=20261227-saves"></script><script src="app-payroll-team.js?v=20261108-qty"></script><script src="app-setup.js?v=20261225-storage"></script>
+<script src="i18n-ar.js?v=20261212-relay"></script><script src="i18n-ar-commercial.js?v=20261124-analytics"></script><script src="app-common.js?v=20261117-progress"></script><script src="app-cloud.js?v=20261227-saves"></script><script src="app-ui.js?v=20261030-design"></script><script src="app-quotation.js?v=20261227-saves"></script><script src="app-projects.js?v=20261227-saves"></script><script src="app-invoices.js?v=20261227-invlang"></script><script src="app-payroll-team.js?v=20261108-qty"></script><script src="app-setup.js?v=20261227-invlang"></script>
 
-<script src="fflate-0.8.3.js"></script><script src="payroll-export.js?v=20261018-review-final"></script><script src="attendance-integration.js?v=20261031-confirm"></script><script src="analytics.js?v=20261124-mobile2"></script><script src="dashboard-attention.js?v=20261227-calibration"></script><script src="unified-shell.js?v=20261227-leader"></script><script src="equipment-shell.js?v=20261227-calibration"></script><script src="documents-page.js?v=20261212-nomail"></script><script src="users-page.js?v=20261031-confirm"></script>
+<script src="fflate-0.8.3.js"></script><script src="payroll-export.js?v=20261018-review-final"></script><script src="attendance-integration.js?v=20261031-confirm"></script><script src="analytics.js?v=20261124-mobile2"></script><script src="dashboard-attention.js?v=20261227-calibration"></script><script src="unified-shell.js?v=20261227-leader"></script><script src="equipment-shell.js?v=20261227-certificate"></script><script src="documents-page.js?v=20261212-nomail"></script><script src="users-page.js?v=20261031-confirm"></script>
 <script src="leave-page.js?v=20261107-print"></script><script src="library-page.js?v=20261109-library"></script><script src="po-page.js?v=20261223-lang"></script><script src="full-backup.js?v=20261106-backup"></script><script src="side-nav-groups.js?v=20261124-accordion"></script><script src="payroll-ui.js?v=20261018-sort-all"></script><script>sfInitAuth();</script>
 <script src="my-account.js?v=20261212-nomail"></script><script src="password-eye.js?v=20261108-eye"></script></body>
 </html>

@@ -923,8 +923,66 @@ async function linkProformaToProject(id){
   if(syncResult.conflicts.some(item=>item.id===pi.id)||syncResult.errors.some(item=>item.id===pi.id))return;
   syncProformaToProject(pi);renderSavedQuotations();renderProformas();updateProformaAvailabilityControls();alert('Proforma Invoice and its source quotation are linked to '+chosen.name+'.');
 }
+// ── The language an invoice is printed in ──
+// Chosen on the invoice preview (English or Arabic) and independent of the website language. It is a print choice only:
+// the saved invoice is never changed. This browser remembers the last choice.
+let sfInvoiceLang='';
+function sfInvoicePrintLang(){
+  if(!sfInvoiceLang)try{sfInvoiceLang=localStorage.getItem('sf-invoice-print-language')||''}catch(_){}
+  return sfInvoiceLang==='ar'?'ar':'en';
+}
+function sfSetInvoicePrintLang(lang){
+  sfInvoiceLang=lang==='ar'?'ar':'en';
+  try{localStorage.setItem('sf-invoice-print-language',sfInvoiceLang)}catch(_){}
+  if(activeProformaId)previewProforma(activeProformaId);
+}
+// Every fixed word on the paper. What was typed (client, project, items, notes) prints as it was typed.
+function proformaDocText(lang){
+  return lang==='ar'?{
+    supplier:'المورّد',client:'العميل',noClient:'لم تُسجَّل بيانات العميل.',supplierName:'اسم المورّد',nameOther:'الاسم بالإنجليزية',supplierAddress:'العنوان',supplierVat:'الرقم الضريبي',tel:'الهاتف',fax:'الفاكس',
+    clientName:'اسم العميل',clientAddress:'العنوان',clientVat:'الرقم الضريبي',attention:'عناية',email:'البريد الإلكتروني',
+    issueDate:'تاريخ الإصدار',number:'رقم الفاتورة المبدئية',project:'المشروع',subject:'الموضوع',quoteRef:'مرجع عرض السعر',poRef:'مرجع أمر الشراء / العقد',basis:'أساس الدفع',payment:'وصف الدفعة',
+    sn:'م',description:'الوصف',specification:'المواصفات',remark:'ملاحظات',qty:'الكمية',unit:'الوحدة',contractLine:'قيمة البند<br>في العقد (ريال)',unitPrice:'سعر الوحدة<br>(ريال)',prior:'السابق %',current:'الحالي %',thisInvoice:'هذه الفاتورة %',total:'الإجمالي<br>(ريال)',
+    words:'المبلغ كتابةً:',fullTitle:'إجمالي عرض السعر بالكامل',beforeDiscount:'الإجمالي قبل الخصم',discount:'الخصم',afterDiscount:'الإجمالي بعد الخصم',vat:p=>`ضريبة القيمة المضافة ${p}%`,fullWithVat:'الإجمالي الكامل شامل الضريبة',
+    requested:p=>`الدفعة المطلوبة ${p}%`,partBeforeVat:p=>`قيمة ${p}% قبل الضريبة`,partVat:p=>`الضريبة على ${p}%`,due:'المبلغ المستحق شامل الضريبة',
+    fullNote:'يعرض جدول البنود والملخص الأول قيمة عرض السعر كاملة. ويُحسب المبلغ المستحق بالنسبة المحددة من إجمالي عرض السعر.',withoutVat:'الإجمالي قبل الضريبة',withVat:'الإجمالي شامل الضريبة',
+    notes:'ملاحظات:',prepared:'إعداد',date:'التاريخ:',signature:'التوقيع المعتمد',signatureBox:'التوقيع',stamp:'ختم الشركة',stampBox:'ختم الشركة',vatNo:'الرقم الضريبي:'
+  }:{
+    supplier:'Supplier',client:'Client',noClient:'Client details not provided.',supplierName:'Supplier Name',nameOther:'الاسم بالعربية',supplierAddress:'Supplier Address',supplierVat:'Supplier VAT No.',tel:'Telephone',fax:'Fax',
+    clientName:'Client Name',clientAddress:'Client Address',clientVat:'Client VAT No.',attention:'Attention',email:'Email',
+    issueDate:'Issue Date',number:'Proforma Invoice No.',project:'Project',subject:'Subject',quoteRef:'Quotation Reference',poRef:'PO / Contract Ref.',basis:'Payment Basis',payment:'Payment Description',
+    sn:'SN',description:'Description',specification:'Specification',remark:'Remark',qty:'Qty',unit:'Unit',contractLine:'Contract Line<br>Amount (SAR)',unitPrice:'Unit Price<br>(SAR)',prior:'Prior %',current:'Current %',thisInvoice:'This Invoice %',total:'Total Price<br>(SAR)',
+    words:'Amount in Words:',fullTitle:'Full Quotation Value',beforeDiscount:'Total Before Discount',discount:'Discount',afterDiscount:'Total After Discount',vat:p=>`VAT ${p}%`,fullWithVat:'Full Total Including VAT',
+    requested:p=>`Requested ${p}% Payment`,partBeforeVat:p=>`${p}% Before VAT`,partVat:p=>`VAT on ${p}%`,due:'Amount Due Including VAT',
+    fullNote:'The line-item table and first summary show the complete quotation value. The amount due is calculated from the selected percentage of the full quotation total.',withoutVat:'Total Without VAT',withVat:'Total Including VAT',
+    notes:'Notes:',prepared:'Prepared By',date:'Date:',signature:'Authorized Signature',signatureBox:'Signature',stamp:'Company Stamp',stampBox:'Company Stamp',vatNo:'VAT No.:'
+  };
+}
+// Texts the website itself wrote on the invoice, in Arabic. A text someone typed or changed comes back as it is.
+function proformaBasisLabelAr(pi){
+  if(pi.basis==='percentage')return `دفعة مقدمة ${fmtMoney(pi.percentage)}%`;
+  if(pi.basis==='fixed')return `مبلغ ثابت (${pi.fixedMode==='includingVat'?'شامل الضريبة':'قبل الضريبة'})`;
+  if(pi.basis==='progress')return 'حسب نسبة إنجاز كل بند';
+  return 'قيمة عرض السعر كاملة';
+}
+function proformaPaymentTextAr(text){
+  const t=String(text||'').trim(),m=/^(.+?) against Quotation No\. (\S+)$/.exec(t);if(!m)return t;
+  const pct=/^([\d.,]+)% Advance Payment$/.exec(m[1]);
+  const what=pct?`دفعة مقدمة ${pct[1]}%`:{'Fixed Payment Request':'دفعة بمبلغ ثابت','Progress Payment (Per-Item Completion)':'دفعة حسب نسبة إنجاز البنود','Full Payment':'سداد كامل القيمة'}[m[1]];
+  return what?`${what} مقابل عرض السعر رقم ${m[2]}`:t;
+}
+function proformaUnitAr(unit){
+  const u=String(unit||'EA').trim(),ar={ea:'عدد',lot:'مقطوعية',day:'يوم',days:'يوم','man-day':'يوم عمل',week:'أسبوع',month:'شهر',hour:'ساعة',panel:'لوحة',panels:'لوحة',cable:'كابل',joint:'وصلة',engineer:'مهندس'}[u.toLowerCase()];
+  return ar||u;
+}
 function previewProforma(id){
   const pi=proformaInvoices.find(p=>p.id===id);if(!pi)return;activeProformaId=id;
+  const lang=sfInvoicePrintLang(),ar=lang==='ar',L=proformaDocText(lang);
+  // On the Arabic sheet every typed value keeps its own reading direction (a reference, a telephone, an English name).
+  const row=ar?(label,value)=>value?`<div class="pi-info-row"><div class="key">${label}</div><div class="value"><bdi>${escHtml(String(value))}</bdi></div></div>`:'':infoRow;
+  const typed=v=>ar?`<bdi>${escHtml(v)}</bdi>`:escHtml(v),own=ar?' dir="auto"':'',amount=n=>ar?`<bdi dir="ltr">${fmtMoney(n)}</bdi> ريال`:fmtPiSAR(n);
+  const wholeRef=h=>h.replace(/ رقم ([^\s<]+)(?=<\/bdi>)/,' رقم <span style="white-space:nowrap">$1</span>'); // the quotation number is not split over two lines
+  const unit=u=>ar?typed(proformaUnitAr(u)):escHtml(u||'EA'),remark=v=>ar&&v==='Equipment Rental'?'تأجير أجهزة':multilineHtml(v);
   const c=proformaCompanySettings,logo=document.querySelector('.logo-wrap img')?.src||'';
   const resolved=resolvedProformaCalculation(pi);
   const displayItems=(pi.basis==='percentage'||!(pi.lineItems||[]).length)?(resolved.lineItems||[]):(pi.lineItems||[]);
@@ -937,10 +995,10 @@ function previewProforma(id){
   const isProgress=pi.basis==='progress';
   const rows=displayItems.map((x,i)=>`<tr>
     <td class="center" style="width:5%">${escHtml(x.sn||String(i+1))}</td>
-    <td>${multilineHtml(x.description)}</td>
-    ${hasSpec?`<td>${multilineHtml(x.specification)}</td>`:''}
-    ${hasRemark?`<td>${multilineHtml(x.remark)}</td>`:''}
-    ${hasQtyCol?`<td class="center" style="width:6%">${x.showQty!==false?fmtMoney(x.qty).replace('.00',''):''}</td><td class="center" style="width:7%">${x.showQty!==false?escHtml(x.unit||'EA'):''}</td>`:''}
+    <td${own}>${multilineHtml(x.description)}</td>
+    ${hasSpec?`<td${own}>${multilineHtml(x.specification)}</td>`:''}
+    ${hasRemark?`<td${own}>${remark(x.remark)}</td>`:''}
+    ${hasQtyCol?`<td class="center" style="width:6%">${x.showQty!==false?fmtMoney(x.qty).replace('.00',''):''}</td><td class="center" style="width:7%">${x.showQty!==false?unit(x.unit):''}</td>`:''}
     ${hasPriceCol?`<td class="num" style="width:12%">${x.showUnitPrice!==false?fmtMoney(isProgress?(x.contractLineTotal||x.baseLineTotal||0):x.unitPrice):''}</td>`:''}
     ${isProgress?`<td class="center" style="width:7%">${fmtMoney(x.priorPct||0)}%</td><td class="center" style="width:7%">${fmtMoney(x.currentPct||0)}%</td><td class="center" style="width:7%">${fmtMoney(x.deltaPct||0)}%</td>`:''}
     ${hasTotalCol?`<td class="num" style="width:13%">${x.showTotal!==false?fmtMoney(x.total):''}</td>`:''}</tr>`).join('');
@@ -949,53 +1007,57 @@ function previewProforma(id){
   const piW=isProgress?{sn:4.5,qty:5,unit:6.5,price:10.5,pct:7.5,total:10.5}:{sn:5,qty:6,unit:7,price:12,pct:0,total:13};
   const piColgroup='<colgroup>'+[piW.sn,null,hasSpec?null:undefined,hasRemark?null:undefined,hasQtyCol?piW.qty:undefined,hasQtyCol?piW.unit:undefined,hasPriceCol?piW.price:undefined,
     ...(isProgress?[piW.pct,piW.pct,piW.pct]:[]),hasTotalCol?piW.total:undefined].filter(w=>w!==undefined).map(w=>w===null?'<col>':`<col style="width:${w}%">`).join('')+'</colgroup>';
-  const supplierRows=infoRow('Supplier Name',c.nameEn)+infoRow('الاسم بالعربية',c.nameAr)+infoRow('Supplier Address',c.addressEn)+infoRow('العنوان',c.addressAr)+infoRow('Supplier VAT No.',c.vat)+infoRow('Telephone',c.telephone)+infoRow('Fax',c.fax);
-  const clientRows=infoRow('Client Name',pi.clientName)+infoRow('Client Address',pi.clientAddress)+infoRow('Client VAT No.',pi.clientVat)+infoRow('Attention',pi.attention)+infoRow('Telephone',pi.clientTel)+infoRow('Email',pi.clientEmail);
+  const supplierRows=(ar?row(L.supplierName,c.nameAr)+row(L.nameOther,c.nameEn)+row(L.supplierAddress,c.addressAr):row(L.supplierName,c.nameEn)+row(L.nameOther,c.nameAr)+row(L.supplierAddress,c.addressEn)+row('العنوان',c.addressAr))+row(L.supplierVat,c.vat)+row(L.tel,c.telephone)+row(L.fax,c.fax);
+  const clientRows=row(L.clientName,pi.clientName)+row(L.clientAddress,pi.clientAddress)+row(L.clientVat,pi.clientVat)+row(L.attention,pi.attention)+row(L.tel,pi.clientTel)+row(L.email,pi.clientEmail);
+  const paymentText=ar?proformaPaymentTextAr(pi.paymentDescription):pi.paymentDescription,issued=ar?sfPoDateAr(pi.issueDate)||pi.issueDate:pi.issueDate,pct=fmtMoney(pi.percentage);
+  const words=ar?sfPoAmountWordsAr(resolved.grandTotal,'SAR')+' فقط لا غير':amountInWords(resolved.grandTotal),sum=(label,n)=>`<div class="pi-summary-row"><span>${label}</span><span>${amount(n)}</span></div>`;
   const t=resolved;
-  document.getElementById('pi-preview-doc').innerHTML=`
-    <div class="pi-doc-header"><div class="pi-doc-logo"><img src="${logo}"></div><div class="pi-doc-title"><div class="ar">فاتورة مبدئية</div><div class="en">PROFORMA INVOICE</div><div class="warning">This document is a Proforma Invoice and not a Tax Invoice.<br><span dir="rtl">هذه فاتورة مبدئية وليست فاتورة ضريبية.</span></div></div></div>
+  const doc=document.getElementById('pi-preview-doc');doc.dir=ar?'rtl':'ltr';doc.lang=lang;
+  document.querySelectorAll('[data-pi-lang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.piLang===lang)));
+  doc.innerHTML=`
+    <div class="pi-doc-header"><div class="pi-doc-logo"><img src="${logo}"></div><div class="pi-doc-title"><div class="ar">فاتورة مبدئية</div>${ar?'<div class="warning">هذه فاتورة مبدئية وليست فاتورة ضريبية.</div>':'<div class="en">PROFORMA INVOICE</div><div class="warning">This document is a Proforma Invoice and not a Tax Invoice.<br><span dir="rtl">هذه فاتورة مبدئية وليست فاتورة ضريبية.</span></div>'}</div></div>
     <div class="pi-doc-body">
-      <div class="pi-party-grid"><div class="pi-party-box"><div class="pi-party-hdr">Supplier / المورّد</div><div class="pi-party-content">${supplierRows}</div></div><div class="pi-party-box"><div class="pi-party-hdr">Client / العميل</div><div class="pi-party-content">${clientRows||'<div style="font-size:10px;color:#9ca3af">Client details not provided.</div>'}</div></div></div>
+      <div class="pi-party-grid"><div class="pi-party-box"><div class="pi-party-hdr">${L.supplier}</div><div class="pi-party-content">${supplierRows}</div></div><div class="pi-party-box"><div class="pi-party-hdr">${L.client}</div><div class="pi-party-content">${clientRows||'<div style="font-size:10px;color:#9ca3af">'+L.noClient+'</div>'}</div></div></div>
       <div class="pi-ref-grid">
-        ${infoRow('Issue Date',pi.issueDate)}${infoRow('Proforma Invoice No.',pi.number)}${infoRow('Project',pi.projectName)}${infoRow('Subject',pi.subject)}${infoRow('Quotation Reference',pi.quotationRef||pi.sourceQuotation)}${infoRow('PO / Contract Ref.',pi.poRef)}${infoRow('Payment Basis',proformaBasisLabel(pi))}${infoRow('Payment Description',pi.paymentDescription)}
+        ${row(L.issueDate,issued)}${row(L.number,pi.number)}${row(L.project,pi.projectName)}${row(L.subject,pi.subject)}${row(L.quoteRef,pi.quotationRef||pi.sourceQuotation)}${row(L.poRef,pi.poRef)}${row(L.basis,ar?proformaBasisLabelAr(pi):proformaBasisLabel(pi))}${ar?wholeRef(row(L.payment,paymentText)):row(L.payment,paymentText)}
       </div>
-      <table class="pi-table">${piColgroup}<thead><tr><th>SN</th><th>Description</th>${hasSpec?'<th>Specification</th>':''}${hasRemark?'<th>Remark</th>':''}${hasQtyCol?'<th>Qty</th><th>Unit</th>':''}${hasPriceCol?(isProgress?'<th>Contract Line<br>Amount (SAR)</th>':'<th>Unit Price<br>(SAR)</th>'):''}${isProgress?'<th>Prior %</th><th>Current %</th><th>This Invoice %</th>':''}${hasTotalCol?'<th>Total Price<br>(SAR)</th>':''}</tr></thead><tbody>${rows}</tbody></table>
+      <div class="pi-table-wrap"><table class="pi-table">${piColgroup}<thead><tr>${[L.sn,L.description,hasSpec&&L.specification,hasRemark&&L.remark,hasQtyCol&&L.qty,hasQtyCol&&L.unit,hasPriceCol&&(isProgress?L.contractLine:L.unitPrice),...(isProgress?[L.prior,L.current,L.thisInvoice]:[]),hasTotalCol&&L.total].filter(Boolean).map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
       <div class="pi-summary-wrap">
-        <div><div class="pi-payment-note"><strong>${escHtml(pi.paymentDescription||'Kindly arrange payment of the above Proforma Invoice amount.')}</strong><br>Kindly arrange payment of the above Proforma Invoice amount.<div class="ar">نأمل منكم التكرم بصرف قيمة الفاتورة المبدئية الموضحة أعلاه، ولكم جزيل الشكر.</div></div><div class="pi-words"><strong>Amount in Words:</strong> ${escHtml(amountInWords(t.grandTotal))}</div></div>
+        <div><div class="pi-payment-note">${ar?(paymentText?`<strong>${wholeRef(typed(paymentText))}</strong><br>`:'')+'نأمل منكم التكرم بصرف قيمة الفاتورة المبدئية الموضحة أعلاه، ولكم جزيل الشكر.':`<strong>${escHtml(pi.paymentDescription||'Kindly arrange payment of the above Proforma Invoice amount.')}</strong><br>Kindly arrange payment of the above Proforma Invoice amount.<div class="ar">نأمل منكم التكرم بصرف قيمة الفاتورة المبدئية الموضحة أعلاه، ولكم جزيل الشكر.</div>`}</div><div class="pi-words"><strong>${L.words}</strong> ${escHtml(words)}</div></div>
         <div>
           ${pi.basis==='percentage'?`
           <div class="pi-summary">
-            <div class="pi-summary-title">Full Quotation Value / إجمالي عرض السعر بالكامل</div>
-            <div class="pi-summary-row"><span>Total Before Discount</span><span>${fmtPiSAR(t.fullTotalBeforeDiscount)}</span></div>
-            <div class="pi-summary-row"><span>Discount</span><span>${fmtPiSAR(t.fullDiscount)}</span></div>
-            <div class="pi-summary-row"><span>Total After Discount</span><span>${fmtPiSAR(t.fullTotalAfterDiscount)}</span></div>
-            <div class="pi-summary-row"><span>VAT ${fmtMoney(t.vatPct)}%</span><span>${fmtPiSAR(t.fullVatAmount)}</span></div>
-            <div class="pi-summary-row"><span>Full Total Including VAT</span><span>${fmtPiSAR(t.fullGrandTotal)}</span></div>
+            <div class="pi-summary-title">${L.fullTitle}</div>
+            ${sum(L.beforeDiscount,t.fullTotalBeforeDiscount)}
+            ${sum(L.discount,t.fullDiscount)}
+            ${sum(L.afterDiscount,t.fullTotalAfterDiscount)}
+            ${sum(L.vat(fmtMoney(t.vatPct)),t.fullVatAmount)}
+            ${sum(L.fullWithVat,t.fullGrandTotal)}
           </div>
           <div class="pi-summary-request">
-            <div class="pi-summary-title">Requested ${fmtMoney(pi.percentage)}% Payment / الدفعة المطلوبة ${fmtMoney(pi.percentage)}%</div>
-            <div class="pi-summary-row"><span>${fmtMoney(pi.percentage)}% Before VAT</span><span>${fmtPiSAR(t.totalAfterDiscount)}</span></div>
-            <div class="pi-summary-row"><span>VAT on ${fmtMoney(pi.percentage)}%</span><span>${fmtPiSAR(t.vatAmount)}</span></div>
-            <div class="pi-summary-row"><span>Amount Due Including VAT</span><span>${fmtPiSAR(t.grandTotal)}</span></div>
+            <div class="pi-summary-title">${L.requested(pct)}</div>
+            ${sum(L.partBeforeVat(pct),t.totalAfterDiscount)}
+            ${sum(L.partVat(pct),t.vatAmount)}
+            ${sum(L.due,t.grandTotal)}
           </div>
-          <div class="pi-full-value-note">The line-item table and first summary show the complete quotation value. The amount due is calculated from the selected percentage of the full quotation total.</div>`:`
+          <div class="pi-full-value-note">${L.fullNote}</div>`:`
           <div class="pi-summary">
-            <div class="pi-summary-row"><span>Total Without VAT</span><span>${fmtPiSAR(t.totalBeforeDiscount)}</span></div>
-            <div class="pi-summary-row"><span>Discount</span><span>${fmtPiSAR(t.discount)}</span></div>
-            <div class="pi-summary-row"><span>Total After Discount</span><span>${fmtPiSAR(t.totalAfterDiscount)}</span></div>
-            <div class="pi-summary-row"><span>VAT ${fmtMoney(t.vatPct)}%</span><span>${fmtPiSAR(t.vatAmount)}</span></div>
-            <div class="pi-summary-row"><span>Total Including VAT</span><span>${fmtPiSAR(t.grandTotal)}</span></div>
+            ${sum(L.withoutVat,t.totalBeforeDiscount)}
+            ${sum(L.discount,t.discount)}
+            ${sum(L.afterDiscount,t.totalAfterDiscount)}
+            ${sum(L.vat(fmtMoney(t.vatPct)),t.vatAmount)}
+            ${sum(L.withVat,t.grandTotal)}
           </div>`}
         </div>
       </div>
-      ${pi.notes?`<div class="pi-notes"><strong>Notes:</strong><br>${multilineHtml(pi.notes)}</div>`:''}
+      ${pi.notes?`<div class="pi-notes"><strong>${L.notes}</strong><br>${ar?`<bdi>${multilineHtml(pi.notes)}</bdi>`:multilineHtml(pi.notes)}</div>`:''}
       <div class="pi-signatures">
-        <div class="pi-sig-box"><div class="label">Prepared By</div><div style="margin-top:24px">${escHtml(pi.preparedBy||'Sky Field Company Limited')}</div><div style="margin-top:14px">Date: ${escHtml(pi.issueDate||'')}</div></div>
-        <div class="pi-sig-box"><div class="label">Authorized Signature</div>${proformaSignature?`<img src="${proformaSignature}">`:'<div class="pi-sig-placeholder">Signature</div>'}</div>
-        <div class="pi-sig-box"><div class="label">Company Stamp</div>${proformaStamp?`<img src="${proformaStamp}">`:'<div class="pi-sig-placeholder">Company Stamp</div>'}</div>
+        <div class="pi-sig-box"><div class="label">${L.prepared}</div><div style="margin-top:24px">${typed(pi.preparedBy||(ar?c.nameAr:'Sky Field Company Limited'))}</div><div style="margin-top:14px">${L.date} ${typed(issued||'')}</div></div>
+        <div class="pi-sig-box"><div class="label">${L.signature}</div>${proformaSignature?`<img src="${proformaSignature}">`:`<div class="pi-sig-placeholder">${L.signatureBox}</div>`}</div>
+        <div class="pi-sig-box"><div class="label">${L.stamp}</div>${proformaStamp?`<img src="${proformaStamp}">`:`<div class="pi-sig-placeholder">${L.stampBox}</div>`}</div>
       </div>
     </div>
-    <div class="pi-doc-footer"><strong>${escHtml(c.nameEn)} · ${escHtml(c.nameAr)}</strong><br>Tel: ${escHtml(c.telephone)} &nbsp; | &nbsp; Fax: ${escHtml(c.fax)} &nbsp; | &nbsp; VAT No.: ${escHtml(c.vat)}</div>`;
+    <div class="pi-doc-footer"><strong>${escHtml(c.nameEn)} · ${escHtml(c.nameAr)}</strong><br>${ar?'هاتف':'Tel'}: ${ar?`<bdi dir="ltr">${escHtml(c.telephone)}</bdi>`:escHtml(c.telephone)} &nbsp; | &nbsp; ${ar?'فاكس':'Fax'}: ${ar?`<bdi dir="ltr">${escHtml(c.fax)}</bdi>`:escHtml(c.fax)} &nbsp; | &nbsp; ${L.vatNo} ${escHtml(c.vat)}</div>`;
   const old=document.getElementById('export-preview');old.classList.remove('print-active');old.style.display='none';
   const el=document.getElementById('proforma-preview');el.classList.add('print-active');el.style.display='block';sfApplyPreviewTitle('proforma');renderProformas();
 }

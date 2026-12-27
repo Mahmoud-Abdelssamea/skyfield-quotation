@@ -2124,11 +2124,12 @@ async function saveSingleDeviceToCloud(device,{silent=false}={}) {
   if(!res.error){
     applyServerDevices([res.data]);setPendingDevice(device.id,false);LAST_SUPABASE_ERROR='';saveToStorage();
     if(!silent)showSyncBadge('✓ محفوظ','#155724','#D4EDDA');
+    await settleCertificates(device.certificateFiles);
     return true;
   }
   LAST_SUPABASE_ERROR=res.transient?'تعذر الوصول إلى Supabase بعد 3 محاولات':rpcErrorMessage(res.error);
   if(res.transient){setPendingDevice(device.id,true);if(!silent)showSyncBadge('محفوظ محليًا وبانتظار المزامنة','#856404','#FFF3CD');}
-  else{setPendingDevice(device.id,false);if(!silent)showSyncBadge('لم يُحفظ','#721c24','#F8D7DA');}
+  else{setPendingDevice(device.id,false);if(!silent)showSyncBadge('لم يُحفظ','#721c24','#F8D7DA');await settleCertificates(device.certificateFiles);}
   console.error('Supabase device save error:',res.error);
   return false;
 }
@@ -2294,7 +2295,9 @@ function normalizeDevice(device) {
     calibrationRequired: d.calibrationRequired === true || String(d.calibrationRequired).toLowerCase() === 'true',
     calibrationDate: d.calibrationDate || '', calibrationExpiry: d.calibrationExpiry || '',
     certificateNo: d.certificateNo || '', calibrationLab: d.calibrationLab || '',
-    certificatePath: d.certificatePath || '', certificateUrl: d.certificateUrl || '', notes: d.notes || '', updatedAt: d.updatedAt || ''
+    certificatePath: d.certificatePath || '', certificateUrl: d.certificateUrl || '', notes: d.notes || '', updatedAt: d.updatedAt || '',
+    // Only while a replaced certificate waits for the device to be saved (kept in this browser, never sent).
+    ...(Array.isArray(d.certificateFiles) && d.certificateFiles.length ? {certificateFiles:d.certificateFiles} : {})
   };
 }
 
@@ -2477,8 +2480,9 @@ async function openCertificate(encodedDeviceCode){
   }catch(e){if(preview)preview.close();toast('⚠️ تعذر فتح الشهادة: '+e.message);}
 }
 
-async function uploadCertificate(file,deviceCode,oldPath){
-  if(!file)return oldPath||'';
+// Uploads the file and returns its path. The certificate it replaces is not touched here: it is removed only after the
+// device record is saved with the new one (settleCertificates).
+async function uploadCertificate(file,deviceCode){
   const allowed=['application/pdf','image/jpeg','image/png','image/webp'];
   if(!allowed.includes(file.type))throw new Error('نوع الملف غير مسموح؛ استخدم PDF أو صورة');
   if(file.size>10*1024*1024)throw new Error('حجم الشهادة يجب ألا يتجاوز 10MB');
@@ -2489,8 +2493,21 @@ async function uploadCertificate(file,deviceCode,oldPath){
   const path=`calibration/${safeDevice}/${Date.now()}_${safeName}`;
   const {error}=await client.storage.from('eq-documents').upload(path,file,{cacheControl:'3600',upsert:false,contentType:file.type});
   if(error)throw error;
-  if(oldPath)await client.storage.from('eq-documents').remove([oldPath]);
   return path;
+}
+// After a device save is accepted or refused: of the certificate files that save was about (the old and the new one),
+// remove those no device record points to. The database is asked each time, so a file in use is never removed, whatever
+// the browser believes; when it cannot be asked, everything is kept.
+async function settleCertificates(paths){
+  const client=getSupabaseClient();
+  if(!client)return;
+  for(const path of new Set((paths||[]).filter(Boolean))){
+    try{
+      const {data,error}=await client.from('eq_devices').select('device_code').eq('certificate_path',path).limit(1);
+      if(error||!Array.isArray(data)||data.length)continue;
+      await client.storage.from('eq-documents').remove([path]);
+    }catch(e){console.warn('Certificate file kept',e);}
+  }
 }
 
 function renderDashboard() {
@@ -4270,6 +4287,7 @@ async function saveDevice() {
     calibrationExpiry: document.getElementById('dm-cal-expiry').value,
     calibrationLab: document.getElementById('dm-cal-lab').value.trim(),
     certificatePath: previousDevice?.certificatePath||'',
+    ...(previousDevice?.certificateFiles ? {certificateFiles:previousDevice.certificateFiles} : {}),
     certificateUrl: document.getElementById('dm-cert-url').value.trim(),
     notes: document.getElementById('dm-notes').value.trim()
   };
@@ -4287,7 +4305,9 @@ async function saveDevice() {
   if(certificateFile){
     try{
       toast('⏳ جاري رفع شهادة المعايرة...');
-      newDevice.certificatePath=await uploadCertificate(certificateFile,id,newDevice.certificatePath);
+      const replaced=newDevice.certificatePath;
+      newDevice.certificatePath=await uploadCertificate(certificateFile,id);
+      newDevice.certificateFiles=[...(newDevice.certificateFiles||[]),replaced,newDevice.certificatePath].filter(Boolean);
       newDevice.certificateUrl='';
     }catch(e){toast('⚠️ '+e.message);return;}
   }
