@@ -745,7 +745,7 @@ async function saveProformaNow(openPreview){
     poRef:document.getElementById('pi-po-ref').value.trim(),paymentDescription:document.getElementById('pi-payment-desc').value.trim(),notes:document.getElementById('pi-notes').value.trim(),
     basis:opts.basis,percentage:opts.percentage,fixedAmount:opts.fixedAmount,fixedMode:opts.fixedMode,includeOptional:opts.includeOptional,
     sourceQuoteId:src.id||old?.sourceQuoteId||'',sourceQuotation:src.number||old?.sourceQuotation||'',projectId:src.projectId||old?.projectId||'',quoteSnapshot:deepClone(src.snapshot||src.quoteSnapshot||{}),
-    lineItems:calc.lineItems,totals:calc,...(arabicItems?.length?{arabicItems}:{}),
+    lineItems:calc.lineItems,totals:calc,...(arabicItems?.length?{arabicItems}:{}),...(old?.taxInvoices?.length?{taxInvoices:old.taxInvoices}:{}),
     removedItems:opts.basis==='progress'?[...(opts.removedKeys||[])]:[],
     extraItems:opts.basis==='progress'?(opts.extraItems||[]).map(e=>({description:String(e.description||'').trim(),qty:parseFloat(e.qty)||0,unit:String(e.unit||'').trim()||'EA',unitPrice:parseFloat(e.unitPrice)||0})):[],
     itemsProgress:opts.basis==='progress'?calc.lineItems.filter(li=>!li.extra).map(li=>({itemId:li.itemId||'',key:progressItemKey(li),legacyKey:progressLegacyKey(li),description:li.description,priorPct:li.priorPct,currentPct:li.currentPct,deltaPct:li.deltaPct,
@@ -815,14 +815,16 @@ function renderProformas(){
   const projectLabel=id=>id==='__none'?'Not linked / غير مرتبط':((projects.find(x=>x.id===id)||{}).name||(proformaInvoices.find(x=>x.projectId===id)||{}).projectName||id);
   sfFillFilterOptions('if-client',proformaInvoices.map(p=>p.clientName),'All clients / كل العملاء');
   sfFillFilterOptions('if-project',proformaInvoices.map(p=>p.projectId||'__none'),'All projects / كل المشاريع',projectLabel);
-  const fv=id=>(document.getElementById(id)||{value:''}).value,fs=fv('if-status'),fc=fv('if-client'),fp=fv('if-project');
+  const fv=id=>(document.getElementById(id)||{value:''}).value,fs=fv('if-status'),fc=fv('if-client'),fp=fv('if-project'),ft=fv('if-tax');
   const pay=new Map(proformaInvoices.map(p=>[p,sfInvoicePayment(p)]));
   const rows=proformaInvoices.filter(p=>{
-    if(![p.number,p.clientName,p.projectName,p.sourceQuotation,p.poRef,p.subject].join(' ').toLowerCase().includes(q))return false;
+    const tax=proformaTaxInvoices(p);
+    if(![p.number,p.clientName,p.projectName,p.sourceQuotation,p.poRef,p.subject,...tax.map(t=>t.number)].join(' ').toLowerCase().includes(q))return false;
     const st=pay.get(p).status;
     if(fs&&!(fs==='unpaid'?st!=='paid':st===fs))return false;
     if(fc&&String(p.clientName||'').trim()!==fc)return false;
     if(fp&&(p.projectId||'__none')!==fp)return false;
+    if(ft&&(ft==='attached'?!tax.length:tax.length||(ft==='paid'&&st!=='paid')))return false;
     return true;
   });
   sfListCount('if-count',rows.length,proformaInvoices.length,'invoice(s)');
@@ -842,6 +844,7 @@ function renderProformas(){
     const receiptMeta=receivedAmount>0&&paymentRec?.payment
       ? [`Received ${fmtPiSAR(receivedAmount)}`,paymentRec.payment.receivedDate,paymentRec.payment.paymentReference].filter(Boolean).join(' · ')
       : '';
+    const taxCell=proformaTaxCell(p,pay.get(p).status);
     return `<div class="quote-card ${p.id===activeProformaId?'active-record':''}">
     <div class="quote-card-hdr"><div class="quote-no">${escHtml(p.number)}</div><span class="pay-badge ${escHtml(paymentStatus)}" style="text-transform:uppercase">${escHtml(paymentStatus)}</span></div>
     <div class="quote-card-body">
@@ -857,6 +860,7 @@ function renderProformas(){
       <div class="quote-line"><span>${p.basis==='percentage'?'Amount due incl. VAT':'Total incl. VAT'}</span><strong>${fmtPiSAR(pt.grandTotal)}</strong></div>
       ${p.projectId?`<div class="quote-line"><span>Linked Project</span><strong style="color:var(--orange-dark)">📁 ${escHtml((projects.find(x=>x.id===p.projectId)||{}).name||'Linked')}</strong></div>`:''}
       ${receiptMeta?`<div class="quote-line"><span>Payment Receipt</span><strong style="color:#15803d">${escHtml(receiptMeta)}</strong></div>`:''}
+      ${taxCell?`<div class="quote-line"><span>Tax invoice</span>${taxCell}</div>`:''}
     </div>
     <div class="quote-actions">
       ${p.projectId?invoiceStatusActionHtml(p.projectId,p.id,paymentStatus):''}
@@ -864,7 +868,8 @@ function renderProformas(){
       <button class="btn-quote-preview" onclick="previewProforma('${p.id}')">Preview / Print</button>
       <button class="btn-quote-copy" onclick="createNextProforma('${p.id}')">Next Invoice</button>
       <button class="btn-quote-copy" onclick="linkProformaToProject('${p.id}')">${p.projectId?'📁 Update Project':'📁 Link Project'}</button>
-      ${sfMoreMenu([p.projectId?invoiceUndoPaymentItem(p.projectId,p.id,paymentStatus):'',`<button type="button" class="sf-more-item danger" onclick="deleteProforma('${p.id}')">Delete invoice…</button>`])}
+      ${proformaTaxInvoices(p).length?'':`<button class="btn-quote-invoice" onclick="proformaTaxEdit('${p.id}')">Attach tax invoice</button>`}
+      ${sfMoreMenu([proformaTaxInvoices(p).length?`<button type="button" class="sf-more-item" onclick="proformaTaxEdit('${p.id}')">Add or remove tax invoice…</button>`:'',p.projectId?invoiceUndoPaymentItem(p.projectId,p.id,paymentStatus):'',`<button type="button" class="sf-more-item danger" onclick="deleteProforma('${p.id}')">Delete invoice…</button>`])}
     </div></div>`;
   }).join('');
 }
@@ -890,6 +895,8 @@ function removeProformaFromProjects(id){
 }
 async function deleteProforma(id){
   const pi=proformaInvoices.find(p=>p.id===id);if(!pi)return;
+  const tax=proformaTaxInvoices(pi).map(t=>t.number);
+  if(tax.length){alert(sfLang(`${pi.number} was not deleted: tax invoice ${tax.join(', ')} is attached to it. Remove the tax invoice first.`,`لم تُحذف الفاتورة ${pi.number}: مرفقة بها الفاتورة الضريبية ${tax.join('، ')}. أزل الفاتورة الضريبية أولًا.`));return}
   const linkedProject=projects.find(p=>p.id===pi.projectId);
   const linkedPayment=(linkedProject?.payments||[]).find(x=>x.sourceProformaId===id);
   // One question: a paid invoice says so in the details.
@@ -906,6 +913,129 @@ async function deleteProforma(id){
   const projectSync=await removeProformaFromProjects(id);
   if(projectSync.conflicts.length||projectSync.errors.length)alert('The invoice was deleted, but its linked Project changed at the same time. Review the Project payment ledger before continuing.');
   if(activeProformaId===id)activeProformaId='';updateProformaBadge();renderProformas();renderProjects();
+}
+// ── Tax invoices ──
+// The tax invoice is issued in the accounting program. Its file is kept with the proforma it belongs to
+// (taxInvoices: [{number, date, file}], the file in the private company storage), so a paid proforma without one shows.
+// One tax invoice may cover several proformas: each of them can use the same stored file. The printed proforma is unchanged.
+function proformaTaxInvoices(pi){return(Array.isArray(pi?.taxInvoices)?pi.taxInvoices:[]).filter(t=>t&&t.number&&t.file?.storagePath)}
+function proformaTaxNumber(value){return String(value||'').replace(/[\u0660-\u0669]/g,d=>d.charCodeAt(0)-0x660).replace(/[\u06F0-\u06F9]/g,d=>d.charCodeAt(0)-0x6F0).replace(/\s+/g,' ').trim()}
+function proformaTaxHas(pi,number){const key=proformaTaxNumber(number).toLowerCase();return proformaTaxInvoices(pi).find(t=>proformaTaxNumber(t.number).toLowerCase()===key)}
+// The same tax invoice on another proforma: {pi, entry}, or null.
+function proformaTaxElsewhere(number,exceptId){
+  if(!proformaTaxNumber(number))return null;
+  for(const pi of proformaInvoices){const entry=pi&&pi.id!==exceptId&&proformaTaxHas(pi,number);if(entry)return{pi,entry}}
+  return null;
+}
+// The proformas that use a stored file: it is deleted only when there is none.
+function proformaTaxUsers(path){return proformaInvoices.filter(p=>proformaTaxInvoices(p).some(t=>t.file.storagePath===path))}
+function proformaTaxOpen(id,index){const t=proformaTaxInvoices(proformaInvoices.find(p=>p.id===id))[index];if(t)return sfOpenDocumentRecord(t.file)}
+// What the list and the project page show: the files to open, a mark on a paid proforma without one, or nothing.
+function proformaTaxCell(pi,status){
+  const list=proformaTaxInvoices(pi);
+  if(list.length)return `<span class="pi-tax-files">${list.map((t,i)=>`<button type="button" class="pi-tax-open" title="${escHtml(t.file.name||'')}" onclick="proformaTaxOpen('${pi.id}',${i})">📎 <bdi>${escHtml(t.number)}</bdi> · <bdi>${escHtml(pdDate(t.date))}</bdi></button>`).join('')}</span>`;
+  return status==='paid'?'<span class="pi-tax-missing">Not attached</span>':'';
+}
+// change: the list of tax invoices → the new list. Resolves 'saved', 'unsent' (kept here, sent later), 'again' (someone else
+// changed the proforma: the newer one is loaded and nothing was added to it) or 'gone' (deleted by someone else).
+async function proformaSaveTaxInvoices(id,change){
+  const pi=proformaInvoices.find(p=>p.id===id);if(!pi)return 'gone';
+  const next=change(proformaTaxInvoices(pi));
+  if(next.length)pi.taxInvoices=next;else delete pi.taxInvoices;
+  pi.updatedAt=new Date().toISOString();
+  const result=await saveProformaStore();renderProformas();
+  if(result.conflicts.some(item=>item.id===id))return proformaInvoices.some(p=>p.id===id)?'again':'gone';
+  const failed=result.errors.find(item=>item.id===id);if(!failed)return 'saved';
+  if(!result.nowhere)sfTellUnsent(['Tax invoice of '+pi.number,'الفاتورة الضريبية للفاتورة '+pi.number],failed.error);
+  return 'unsent';
+}
+function proformaTaxEdit(id){
+  const start=proformaInvoices.find(p=>p.id===id);if(!start||document.querySelector('dialog.pi-tax-dialog'))return;
+  const now=()=>proformaInvoices.find(p=>p.id===id),d=new Date(),today=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  const dlg=document.createElement('dialog');dlg.className='sf-dialog pi-texts pi-tax-dialog';dlg.dir=sfUiLanguage==='ar'?'rtl':'ltr';dlg.setAttribute('aria-labelledby','pi-tax-title');
+  dlg.innerHTML=`<form method="dialog" class="sf-dialog-form" novalidate>
+    <h3 id="pi-tax-title">${sfLang('Tax invoice for','الفاتورة الضريبية للفاتورة')} <bdi>${escHtml(start.number)}</bdi></h3>
+    <p class="sf-dialog-note"><bdi>${escHtml(start.clientName||'')}</bdi><br>${sfLang('Total incl. VAT:','الإجمالي شامل الضريبة:')} <bdi>${fmtPiSAR(resolvedProformaCalculation(start).grandTotal)}</bdi></p>
+    <div class="pi-tax-list"></div>
+    <label>${sfLang('Tax invoice file (PDF or image)','ملف الفاتورة الضريبية (PDF أو صورة)')}<input name="file" type="file" accept=".pdf,image/*"></label>
+    <label>${sfLang('Tax invoice number','رقم الفاتورة الضريبية')}<input name="number" type="text" maxlength="40" dir="auto" autocomplete="off"></label>
+    <p class="sf-dialog-note pi-tax-hint" role="status" hidden></p>
+    <label>${sfLang('Tax invoice date','تاريخ الفاتورة الضريبية')}<input name="date" type="date" max="${today}"></label>
+    <p class="sf-dialog-error" role="alert" hidden></p>
+    <div class="sf-dialog-actions"><button type="button" class="btn-outline" data-dlg-cancel>${sfLang('Close','إغلاق')}</button><button type="submit" class="btn-primary">${sfLang('Attach tax invoice','إرفاق الفاتورة الضريبية')}</button></div>
+  </form>`;
+  const form=dlg.querySelector('form'),f=form.elements,list=dlg.querySelector('.pi-tax-list'),hint=dlg.querySelector('.pi-tax-hint'),err=dlg.querySelector('.sf-dialog-error'),save=dlg.querySelector('[type=submit]'),saveText=save.textContent;
+  let closed=false,uploaded=null,guess=''; // uploaded: the chosen file already in the storage but not on the proforma yet
+  const drop=async()=>{const u=uploaded;uploaded=null;if(u&&!proformaTaxUsers(u.doc.storagePath).length)await sfRemoveStoredDocument(u.doc)};
+  const close=()=>{if(closed)return;closed=true;try{dlg.close()}catch(_){}dlg.remove();if(!save.disabled)void drop()};
+  const fail=(text,name)=>{err.textContent=text;err.hidden=false;if(name)f[name].focus()};
+  const busy=text=>{save.disabled=!!text;save.textContent=text||saveText;list.querySelectorAll('button').forEach(b=>b.disabled=!!text)};
+  const draw=()=>{
+    const rows=proformaTaxInvoices(now());list.hidden=!rows.length;
+    list.innerHTML=rows.map((t,i)=>`<div class="pi-tax-row"><span><strong><bdi>${escHtml(t.number)}</bdi></strong><small><bdi>${escHtml(pdDate(t.date))}</bdi> · <bdi>${escHtml(t.file.name||'')}</bdi></small></span><button type="button" class="btn-outline" data-open="${i}">${sfLang('Open','فتح')}</button><button type="button" class="btn-outline" data-remove="${i}">${sfLang('Remove','إزالة')}</button></div>`).join('');
+    list.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>sfOpenDocumentRecord(rows[b.dataset.open]?.file));
+    list.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>remove(rows[b.dataset.remove]));
+  };
+  const lost=()=>{close();alert(sfLang(`Proforma Invoice ${start.number} was deleted on another device.`,`حُذفت الفاتورة المبدئية ${start.number} من جهاز آخر.`))};
+  const again=()=>fail(sfLang('This proforma was changed on another device and its latest version is loaded. Press the button again.','تغيّرت الفاتورة المبدئية من جهاز آخر وحُمّلت أحدث نسخة منها. اضغط الزر مرة أخرى.'));
+  const remove=async t=>{
+    if(!t||save.disabled)return;err.hidden=true;const others=proformaTaxUsers(t.file.storagePath).filter(p=>p.id!==id).map(p=>p.number);
+    if(!(await sfConfirm({title:sfLang(`Remove tax invoice ${t.number} from this proforma?`,`إزالة الفاتورة الضريبية ${t.number} من هذه الفاتورة؟`),
+      message:others.length?sfLang(`The file stays on ${others.join(', ')}.`,`يبقى الملف مرفقًا بالفاتورة ${others.join('، ')}.`):sfLang('Its file is deleted from the website and cannot be restored.','يُحذف ملفها من الموقع ولا يمكن استرجاعه.'),
+      ok:sfLang('Remove','إزالة'),danger:true}))||closed||save.disabled)return;
+    busy(sfLang('Saving…','جارٍ الحفظ…'));
+    let result;try{result=await proformaSaveTaxInvoices(id,all=>all.filter(x=>x.file.storagePath!==t.file.storagePath||proformaTaxNumber(x.number)!==proformaTaxNumber(t.number)))}finally{busy('')}
+    if(result==='gone')return lost();
+    // The file goes only once the server has the proforma without it, and no other proforma uses it.
+    if(result==='saved'&&!proformaTaxUsers(t.file.storagePath).length)await sfRemoveStoredDocument(t.file);
+    draw();if(result==='again')again();
+  };
+  const showElsewhere=()=>{
+    const other=proformaTaxElsewhere(f.number.value,id);hint.hidden=!other;
+    if(other){hint.textContent=sfLang(`Also attached to ${other.pi.number}. Leave the file empty to use the same file.`,`مرفقة أيضًا بالفاتورة ${other.pi.number}. اترك الملف فارغًا لاستخدام الملف نفسه.`);if(!f.date.value)f.date.value=other.entry.date||''}
+  };
+  f.number.oninput=showElsewhere;
+  // The accounting program names its files by the invoice number (26218 ….PDF): offered, and never put over a typed number.
+  f.file.onchange=()=>{
+    err.hidden=true;const number=(String(f.file.files[0]?.name||'').match(/(?:^|\D)(\d{5})(?!\d)/)||[])[1]||'';
+    if(number&&(!f.number.value.trim()||f.number.value===guess)){f.number.value=guess=number;showElsewhere()}
+  };
+  dlg.addEventListener('cancel',e=>{e.preventDefault();close()});
+  dlg.querySelector('[data-dlg-cancel]').onclick=close;
+  form.onsubmit=async e=>{
+    e.preventDefault();if(save.disabled)return;err.hidden=true;
+    const file=f.file.files[0]||null,number=proformaTaxNumber(f.number.value),date=f.date.value,pi=now();
+    if(!pi)return lost();
+    const other=proformaTaxElsewhere(number,id);
+    if(!file&&!other)return fail(sfLang('Choose the tax invoice file.','اختر ملف الفاتورة الضريبية.'),'file');
+    if(file&&!sfPoFileAllowed(file))return fail(sfLang('Choose a PDF or an image file.','اختر ملف PDF أو صورة.'),'file');
+    if(file&&!file.size)return fail(sfLang('This file is empty.','هذا الملف فارغ.'),'file');
+    if(file&&file.size>25*1024*1024)return fail(sfLang('The file is larger than 25 MB.','حجم الملف أكبر من 25 ميجابايت.'),'file');
+    if(!number)return fail(sfLang('Enter the tax invoice number.','اكتب رقم الفاتورة الضريبية.'),'number');
+    if(proformaTaxHas(pi,number))return fail(sfLang(`Tax invoice ${number} is already attached here.`,`الفاتورة الضريبية ${number} مرفقة هنا بالفعل.`),'number');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00')))return fail(sfLang('Choose the tax invoice date.','اختر تاريخ الفاتورة الضريبية.'),'date');
+    if(date>today)return fail(sfLang('The date cannot be in the future.','لا يمكن أن يكون التاريخ في المستقبل.'),'date');
+    if(file&&!(sfDb&&sfCurrentUser))return fail(sfLang('Sign in first, then attach the file.','سجّل الدخول أولًا ثم أرفق الملف.'));
+    busy(sfLang('Uploading…','جارٍ الرفع…'));
+    let result='';
+    try{
+      if(other&&!(await sfConfirm({title:sfLang(`Attach tax invoice ${number} here too?`,`إرفاق الفاتورة الضريبية ${number} هنا أيضًا؟`),message:sfLang(`It is already attached to ${other.pi.number}. Continue only if it covers both.`,`هي مرفقة بالفاتورة ${other.pi.number}. تابع فقط إذا كانت تغطي الفاتورتين.`),ok:sfLang('Attach here too','إرفاقها هنا أيضًا')})))return;
+      if(closed)return;
+      if(uploaded&&uploaded.file!==file)await drop();
+      if(file&&!uploaded){
+        try{uploaded={file,doc:await sfUploadDocument(file,'tax-invoice',id)}}
+        catch(error){console.error('Tax invoice upload failed',error);if(!closed)fail(sfLang('The file could not be uploaded and nothing was saved. Check the connection and try again.','تعذر رفع الملف ولم يُحفظ شيء. تحقق من الاتصال وحاول مرة أخرى.')+(error?.message?` (${error.message})`:''));return}
+        if(closed)return; // closed while uploading: the file is taken back below
+      }
+      const doc=file?uploaded.doc:other.entry.file;
+      result=await proformaSaveTaxInvoices(id,all=>[...all,{number,date,file:doc}]);
+      if(result==='saved'||result==='unsent')uploaded=null; // the file now belongs to the proforma
+    }finally{busy('');if(closed)await drop()}
+    if(result==='again'){draw();return again()}
+    if(result==='gone')return lost();
+    close();
+  };
+  draw();document.body.appendChild(dlg);if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','');
 }
 async function linkProformaToProject(id){
   const pi=proformaInvoices.find(p=>p.id===id);if(!pi)return;

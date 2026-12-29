@@ -217,7 +217,7 @@ async function sfApplyCommissionReview(){
   else alert(`Updated ${changed} commission amount(s) to the amount before VAT.\nتم تحديث ${changed} عمولة على المبلغ قبل الضريبة.`);
 }
 function clearListFilters(kind){
-  const ids=kind==='proj'?['proj-search','pf-status','pf-client','pf-from','pf-to','pf-collect']:['pi-search','if-status','if-client','if-project'];
+  const ids=kind==='proj'?['proj-search','pf-status','pf-client','pf-from','pf-to','pf-collect']:['pi-search','if-status','if-client','if-project','if-tax'];
   ids.forEach(id=>{const el=document.getElementById(id);if(el)el.value=''});
   kind==='proj'?renderProjects():renderProformas();
 }
