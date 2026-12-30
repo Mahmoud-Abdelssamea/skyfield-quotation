@@ -3,7 +3,7 @@
 // caller's row of approved payroll sheets, from the first day of the following month, starting with December 2026
 // (supabase/attendance/39-my-payslips.sql). The amounts come from payrollCalcStandalone, the payroll sheet's own formula.
 // The form is plain, in both languages, without a logo (asked 30 Dec 2026).
-const sfPayslipEmpty=()=>({checked:false,access:false,loading:false,failed:false,today:'',first:'2026-12',slips:[],month:''});
+const sfPayslipEmpty=()=>({checked:false,access:false,loading:false,failed:false,today:'',first:'2026-12',slips:[],month:'',locked:false,ready:[],changed:false});
 let sfPayslip=sfPayslipEmpty(),sfPayslipCall=0;
 let sfPayslipWanted=location.hash.slice(1)==='payslip'||(!location.hash&&localStorage.getItem('sfLastModule')==='payslip');
 const sfPayslipBaseShow=showTab,sfPayslipBaseAllowed=sfUnifiedAllowed,sfPayslipBaseUnlock=sfUnlockApp,sfPayslipBaseLock=sfLockApp,sfPayslipBaseLanguage=sfSetInterfaceLanguage;
@@ -35,12 +35,14 @@ function sfPayslipModel(slip){
     ['إضافات أخرى','Other earnings',r.otherEarnings]
   ].map(([ar,en,amount,noteAr='',noteEn=''])=>({ar,en,amount:round(n(amount)),noteAr,noteEn})).filter(x=>x.amount>0);
   const gross=round(payments.reduce((s,x)=>s+x.amount,0)),net=round(calc.net),other=round(n(r.deductions));
+  // Deductions with a reason each are listed one by one when they make up the whole amount.
+  const lines=Array.isArray(r.deductionLines)?r.deductionLines:[],listed=lines.length>0&&round(lines.reduce((s,x)=>s+n(x.amount),0))===other;
   // The remainder up to the net, so the printed column always adds up to the cent.
   const unearned=off>0?(net>0?round(gross-other-net):round(calc.monthlyPackage-calc.attendanceSalary)):0;
   const absent=n(d.absent),unpaid=n(d.unpaidLeave),known=absent+unpaid===off;
   const reason=known&&absent&&!unpaid?['غياب','Absence']:known&&unpaid&&!absent?['إجازة بدون راتب','Unpaid leave']:known&&absent?['غياب وإجازة بدون راتب','Absence and unpaid leave']:['أيام غير مستحقة','Unpaid days'];
   const deductions=[...(unearned>0?[{ar:reason[0],en:reason[1],amount:unearned,noteAr:`${off} يوم من ${days}`,noteEn:`${off} of ${days} days`}]:[]),
-    ...(other>0?[{ar:'خصومات أخرى',en:'Other deductions',amount:other,noteAr:'',noteEn:''}]:[])];
+    ...(listed?lines.map(x=>({ar:'خصم',en:'Deduction',amount:round(n(x.amount)),noteAr:String(x.reason||''),noteEn:String(x.reason||''),once:true})):other>0?[{ar:'خصومات أخرى',en:'Other deductions',amount:other,noteAr:'',noteEn:''}]:[])];
   const count=v=>v==null?null:n(v);
   return {month:slip.month,name:r.name||'',employeeNo:r.employeeNo||'',profession:r.profession||'',approved:slip.approved_at||'',payments,deductions,gross,deducted:round(deductions.reduce((s,x)=>s+x.amount,0)),net,
     days:[['أيام العمل','Working days',count(d.worked)],['إجازة مدفوعة','Paid leave',count(d.paidLeave)],['إجازة بدون راتب','Unpaid leave',count(d.unpaidLeave)],['غياب','Absence',count(d.absent)],['الأيام المدفوعة','Paid days',`${paid} / ${days}`]].filter(x=>x[2]!==null)};
@@ -74,7 +76,7 @@ function sfPayslipDoc(slip){
   const p=sfPayslipModel(slip),ar=sfUiLanguage==='ar',e=escHtml;
   const say=(a,b)=>`<span lang="${ar?'ar':'en'}" dir="${ar?'rtl':'ltr'}">${e(ar?a:b)}</span>`,also=(a,b)=>`<span lang="${ar?'en':'ar'}" dir="${ar?'ltr':'rtl'}">${e(ar?b:a)}</span>`;
   const both=(a,b)=>`${say(a,b)}<span class="ps-sep"> / </span>${also(a,b)}`;
-  const line=x=>`<div class="ps-line"><dt>${say(x.ar+(x.noteAr?`: ${x.noteAr}`:''),x.en+(x.noteEn?`: ${x.noteEn}`:''))}<small>${also(x.ar+(x.noteAr?`: ${x.noteAr}`:''),x.en+(x.noteEn?`: ${x.noteEn}`:''))}</small></dt><dd dir="ltr">${sfPayslipMoney(x.amount)}</dd></div>`;
+  const line=x=>`<div class="ps-line"><dt>${say(x.ar+(x.noteAr?`: ${x.noteAr}`:''),x.en+(x.noteEn?`: ${x.noteEn}`:''))}<small>${also(x.ar+(x.noteAr&&!x.once?`: ${x.noteAr}`:''),x.en+(x.noteEn&&!x.once?`: ${x.noteEn}`:''))}</small></dt><dd dir="ltr">${sfPayslipMoney(x.amount)}</dd></div>`;
   const col=(a,b,list,total,none)=>`<section class="ps-col"><h3>${both(a,b)}</h3>${list.length?`<dl>${list.map(line).join('')}</dl>`:`<dl><div class="ps-none">${none}</div></dl>`}<div class="ps-sum"><span>${both('الإجمالي','Total')}</span><span dir="ltr">${sfPayslipMoney(total)}</span></div></section>`;
   const who=(a,b,v,ltr)=>`<div><dt>${both(a,b)}:</dt><dd${ltr?' dir="ltr"':''}><bdi>${e(v||'—')}</bdi></dd></div>`,[from,to]=sfPayslipPeriod(p.month);
   return `<article class="ps-doc"><div class="ps-box"><div class="ps-title"><h2>${both('شركة سماء الميدان المحدودة','Sky Field Company Limited')}</h2><p>${both('كشف الراتب الشهري','Monthly Payslip')}</p></div>
@@ -98,6 +100,12 @@ function sfPayslipStyles(){
 .ps-paper{background:#fff;border:1px solid var(--sf-line);border-radius:12px;padding:20px}
 .ps-msg{background:#fff;border:1px solid var(--sf-line);border-radius:12px;padding:26px 20px;text-align:center;line-height:1.8}
 .ps-msg h3{margin:0 0 4px;font-size:16px;color:var(--sf-navy)}.ps-msg p{margin:0 0 12px;color:var(--sf-muted);font-size:14px}
+.ps-lock{max-width:440px;margin:0 auto;background:#fff;border:1px solid var(--sf-line);border-radius:12px;padding:24px 20px;color:var(--sf-text);line-height:1.7}
+.ps-lock h3{margin:0 0 4px;font-size:18px;color:var(--sf-navy)}.ps-lock p{margin:0;font-size:14px}.ps-lock h4{display:none}
+.ps-lock form{display:flex;flex-direction:column;gap:14px;margin:18px 0}.ps-lock label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;color:var(--sf-navy)}
+.ps-lock input{font:inherit;font-size:16px;font-weight:400;padding:11px 12px;border:1px solid var(--sf-line);border-radius:9px;background:#fff;color:var(--sf-text)}.ps-lock input:focus{outline:2px solid var(--sf-orange);outline-offset:0;border-color:var(--sf-orange)}
+.ps-lock .btn-primary{width:100%;justify-content:center;text-align:center;font-size:15px;padding:12px}.ps-lock .ps-hint{color:var(--sf-muted);font-size:13px}
+.ps-wait.ps-done{background:#eef7f1;color:var(--sf-ok-text)}
 .ps-wait{margin:0 0 14px;padding:10px 14px;border-radius:10px;background:#FFF1E0;color:var(--sf-warn-text);font-size:14px;line-height:1.7}
 @media(max-width:620px){.ps-paper{padding:12px}.ps-bar label,.ps-bar select,.ps-btn{width:100%}}
 @media(prefers-reduced-motion:reduce){.ps-btn{transition:none}.ps-btn:active{transform:none}}
@@ -111,15 +119,26 @@ function sfPayslipRender(){
   sfPayslipStyles();
   const T=sfPayslipT,e=escHtml,name=ym=>sfPayslipMonth(ym,sfUiLanguage),slip=sfPayslipCurrent();
   if(sfPayslip.failed&&!slip){panel.innerHTML=`<div class="ps-msg" role="alert"><h3>${e(T('The payslip could not be loaded','تعذر تحميل كشف الراتب'))}</h3><p>${e(T('Check the connection, then try again.','تحقق من الاتصال ثم أعد المحاولة.'))}</p><button type="button" class="ps-btn" data-ps-retry>${e(T('Try again','إعادة المحاولة'))}</button></div>`;return}
+  if(sfPayslip.locked)return sfPayslipLocked(panel);
   const due=sfPayslipDue(),waiting=due?T(`The payslip for ${name(due)} is not issued yet. It appears here once payroll is approved.`,`لم يصدر كشف راتب ${name(due)} بعد. سيظهر هنا بعد اعتماد الرواتب.`):'';
+  const done=sfPayslip.changed?`<p class="ps-wait ps-done" role="status">${e(T('Password changed. Use the new one next time you sign in.','تم تغيير كلمة المرور. استخدم الجديدة عند تسجيل الدخول القادم.'))}</p>`:'';
   if(!slip){
     // The month a first payslip is expected for: the running month, never before December 2026.
     const running=sfPayslip.today.slice(0,7),next=running>=sfPayslip.first?running:sfPayslip.first;
     const text=waiting||(sfPayslip.today?T(`The payslip for ${name(next)} appears here on ${sfPayslipDate(sfPayslipShift(next,1)+'-01')}, after payroll is approved.`,`يظهر كشف راتب ${name(next)} هنا يوم ${sfPayslipDate(sfPayslipShift(next,1)+'-01')} بعد اعتماد الرواتب.`):'');
-    panel.innerHTML=`<div class="ps-msg"><h3>${e(T('No payslip yet','لا يوجد كشف راتب بعد'))}</h3><p>${e(text)}</p></div>`;return;
+    panel.innerHTML=`${done}<div class="ps-msg"><h3>${e(T('No payslip yet','لا يوجد كشف راتب بعد'))}</h3><p>${e(text)}</p></div>`;return;
   }
-  panel.innerHTML=`${waiting?`<p class="ps-wait" role="status">${e(waiting)}</p>`:''}<div class="ps-bar"><label>${e(T('Month','الشهر'))}<select data-ps-month>${sfPayslip.slips.map(s=>`<option value="${e(s.month)}"${s===slip?' selected':''}>${e(name(s.month))}</option>`).join('')}</select></label>
+  panel.innerHTML=`${done}${waiting?`<p class="ps-wait" role="status">${e(waiting)}</p>`:''}<div class="ps-bar"><label>${e(T('Month','الشهر'))}<select data-ps-month>${sfPayslip.slips.map(s=>`<option value="${e(s.month)}"${s===slip?' selected':''}>${e(name(s.month))}</option>`).join('')}</select></label>
 <button type="button" class="ps-btn" data-ps-print>${e(T('Print or save as PDF','طباعة أو حفظ PDF'))}</button></div><div class="ps-paper">${sfPayslipDoc(slip)}</div>`;
+}
+// The office password must be replaced first: the server sends no figures until then (sf_my_payslips → password_change).
+function sfPayslipLocked(panel){
+  const T=sfPayslipT,e=escHtml,mark=sfUiLanguage+':'+sfPayslip.ready.join();
+  if(panel.querySelector('[data-ps-lock]')?.dataset.psLock===mark)return; // keep what is being typed
+  const text=sfPayslip.ready.length?T(`Your payslip for ${sfPayslipMonth(sfPayslip.ready[0],'en')} is ready. Replace the password the company gave you to open it.`,`كشف راتب ${sfPayslipMonth(sfPayslip.ready[0],'ar')} جاهز. غيّر كلمة المرور التي استلمتها من الشركة لعرضه.`)
+    :T('Your payslip will appear here. To keep it private, first replace the password the company gave you.','سيظهر كشف راتبك هنا. لحماية بياناتك، غيّر أولًا كلمة المرور التي استلمتها من الشركة.');
+  panel.innerHTML=`<div class="ps-lock" data-ps-lock="${e(mark)}"><h3>${e(T('Change your password first','غيّر كلمة المرور أولًا'))}</h3><p>${e(text)}</p><div data-ps-password></div><p class="ps-hint">${e(T('Forgot the current password? Ask the administration for a new one, then change it here.','نسيت كلمة المرور الحالية؟ اطلب من الإدارة كلمة جديدة، ثم غيّرها من هنا.'))}</p></div>`;
+  void window.sfPasswordFormInto?.(panel.querySelector('[data-ps-password]'));
 }
 function sfPayslipPrint(){
   const slip=sfPayslipCurrent();if(!slip)return;
@@ -140,7 +159,7 @@ async function sfPayslipLoad(){
   try{const res=await sfDb.rpc('sf_my_payslips');if(res.error)throw res.error;data=res.data||{}}catch(error){console.warn('Payslip not loaded',error)}
   if(call!==sfPayslipCall)return false; // a newer request, or the account signed out meanwhile
   sfPayslip.loading=false;sfPayslip.failed=!data;
-  if(data)Object.assign(sfPayslip,{access:data.access===true,today:data.today||'',first:data.first_month||sfPayslip.first,slips:Array.isArray(data.slips)?data.slips:[]});
+  if(data)Object.assign(sfPayslip,{access:data.access===true,today:data.today||'',first:data.first_month||sfPayslip.first,slips:Array.isArray(data.slips)?data.slips:[],locked:data.password_change===true,ready:Array.isArray(data.ready)?data.ready:[]});
   return true;
 }
 // Kept on this device only (names starting with "sf" are shared between the office accounts).
@@ -148,7 +167,7 @@ const SF_PAYSLIP_SEEN='skyfield:payslip-seen';
 const sfPayslipSeenKey=()=>`${sfCurrentUser?.id||''}:${sfPayslip.slips[0]?.month||''}`;
 function sfPayslipBadge(){
   const b=document.querySelector('.side-nav-btn[data-module="payslip"] .side-nav-count');if(!b)return;
-  const latest=sfPayslip.slips[0]?.month,fresh=!!latest&&!!sfPayslip.today&&latest===sfPayslipShift(sfPayslip.today.slice(0,7),-1)&&Number(sfPayslip.today.slice(8))<=10&&localStorage.getItem(SF_PAYSLIP_SEEN)!==sfPayslipSeenKey();
+  const latest=sfPayslip.slips[0]?.month,fresh=sfPayslip.locked?sfPayslip.ready.length>0:!!latest&&!!sfPayslip.today&&latest===sfPayslipShift(sfPayslip.today.slice(0,7),-1)&&Number(sfPayslip.today.slice(8))<=10&&localStorage.getItem(SF_PAYSLIP_SEEN)!==sfPayslipSeenKey();
   b.textContent=fresh?'1':'';b.hidden=!fresh;
 }
 function sfPayslipSeen(){if(sfPayslip.slips.length){try{localStorage.setItem(SF_PAYSLIP_SEEN,sfPayslipSeenKey())}catch{}}sfPayslipBadge()}
@@ -174,7 +193,7 @@ showTab=function(name,button){
   sfUnifiedRoute='payslip';sfUnifiedDesired='payslip';document.body.dataset.module='payslip';
   document.querySelectorAll('.side-nav-btn[data-module]').forEach(el=>el.classList.toggle('active',el.dataset.module==='payslip'));
   document.querySelectorAll('.tab-btn').forEach(el=>el.classList.remove('active'));
-  sfPayslipTitle();sfPayslipRender();sfPayslipSeen();void sfPayslipReload();
+  sfPayslip.changed=false;sfPayslipTitle();sfPayslipRender();sfPayslipSeen();void sfPayslipReload();
   history.replaceState(null,'','#payslip');localStorage.setItem('sfLastModule','payslip');
   closeSidebar();window.scrollTo({top:0,behavior:'smooth'});sfUnifiedApplyAccess();
 };
@@ -188,4 +207,6 @@ document.addEventListener('click',e=>{
   if(e.target.closest('[data-ps-print]'))return sfPayslipPrint();
   if(e.target.closest('[data-ps-retry]'))void sfPayslipReload();
 });
+// The password was changed here or in "My account": ask the server again and open what is ready.
+document.addEventListener('sf-password-changed',async()=>{if(!sfPayslip.locked)return;sfPayslip.changed=true;await sfPayslipReload()});
 document.addEventListener('change',e=>{if(e.target?.matches?.('#sf-payslip-panel [data-ps-month]')){sfPayslip.month=e.target.value;sfPayslipRender()}});
