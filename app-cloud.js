@@ -176,13 +176,15 @@ function sfUnlockApp(user){
   if(!sessionStorage.getItem('sfNormalizedMigrationV1')){sessionStorage.setItem('sfNormalizedMigrationV1','1');setTimeout(sfMirrorAllCollections,800);}
 }
 
+// Employee-code accounts keep digits as 0-9, so ٠-٩ and ۰-۹ from an Arabic or Urdu keyboard are read the same way.
+function sfAccountPassword(email,password){return /@engineers\.skyfield\.invalid$/i.test(email||'')?password.replace(/[٠-٩۰-۹]/g,d=>d.charCodeAt(0)&15):password}
 async function sfLogin(event){
   event.preventDefault();
   if(!sfDb){sfSetAuthMessage('Supabase is not configured.','error');return;}
   const form=event.currentTarget;
   const loginId=document.getElementById('sf-login-email').value.trim();
   const email=loginId.includes('@')?loginId:loginId.toLowerCase()+'@engineers.skyfield.invalid';
-  const password=document.getElementById('sf-login-password').value;
+  const password=sfAccountPassword(email,document.getElementById('sf-login-password').value);
   
   sfSetFormBusy(form,true,'Signing in…'); sfSetAuthMessage('Checking your account…','info');
   try{
@@ -217,8 +219,8 @@ async function sfSendPasswordReset(event){
 async function sfUpdateRecoveredPassword(event){
   event.preventDefault();
   const form=event.currentTarget;
-  const password=document.getElementById('sf-reset-password').value;
-  const confirmPassword=document.getElementById('sf-reset-confirm').value;
+  const password=sfAccountPassword(sfCurrentUser?.email,document.getElementById('sf-reset-password').value);
+  const confirmPassword=sfAccountPassword(sfCurrentUser?.email,document.getElementById('sf-reset-confirm').value);
   if(password.length<8){sfSetAuthMessage('Password must contain at least 8 characters.','error');return;}
   if(password!==confirmPassword){sfSetAuthMessage('The password confirmation does not match.','error');return;}
   sfSetFormBusy(form,true,'Updating…');

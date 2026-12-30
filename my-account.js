@@ -6,18 +6,18 @@
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const CODE_DOMAIN='@engineers.skyfield.invalid';
  const isCodeAccount=user=>String(user?.email||'').toLowerCase().endsWith(CODE_DOMAIN);
- const digits=s=>String(s||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
- // Digits in a row, a short pattern repeated, or the employee's own number inside the password.
+ const digits=s=>String(s||'').replace(/[٠-٩۰-۹]/g,d=>d.charCodeAt(0)&15);
+ // Digits or letters in a row, a short pattern repeated, "password" or the company name with a number, or the employee's own number.
  function easyPassword(next,own){
-  return '01234567890123456789'.includes(next)||'98765432109876543210'.includes(next)||/^(.{1,4})\1+$/.test(next)||own.some(x=>x&&String(x).length>=4&&next.includes(String(x)));
+  const low=next.toLowerCase();
+  return ['01234567890123456789','98765432109876543210','abcdefghijklmnopqrstuvwxyz','qwertyuiop'].some(row=>row.includes(low))||/^(.{1,4})\1+$/.test(low)||/^(password|skyfield)[^a-z]*$/.test(low)||own.some(x=>x&&String(x).length>=4&&next.includes(String(x)));
  }
- // The password rule the server keeps: employee-code accounts digits only (8+), others 8+ characters.
+ // One rule for every account: letters, digits or both, 8 or more.
  function passwordProblem(user,next,confirm,member){
-  if(isCodeAccount(user)&&!/^[0-9]{8,}$/.test(next))return L('Employee-code accounts use digits only (8 or more).','حسابات كود الموظف: أرقام فقط (8 أو أكثر).');
-  if(next.length<8)return L('The new password needs at least 8 characters.','كلمة المرور الجديدة 8 أحرف على الأقل.');
+  if(next.length<8)return L('The new password needs at least 8 letters or digits.','كلمة المرور الجديدة 8 خانات على الأقل، حروف أو أرقام.');
   if(next.length>72)return L('The new password is too long.','كلمة المرور الجديدة طويلة جدًا.');
   if(easyPassword(next,[isCodeAccount(user)?user.email.slice(0,-CODE_DOMAIN.length):'',member?.employee_no,member?.engineer_id]))
-   return L('This password is easy to guess. Do not use numbers in a row, a repeated number or your employee number.','كلمة المرور سهلة التخمين. لا تستخدم أرقامًا متتالية أو مكررة أو رقمك الوظيفي.');
+   return L('This password is easy to guess. Do not use letters or numbers in a row or repeated, the company name or your employee number.','كلمة المرور سهلة التخمين. لا تستخدم حروفًا أو أرقامًا متتالية أو مكررة، ولا اسم الشركة أو رقمك الوظيفي.');
   if(next!==confirm)return L('The two new passwords do not match.','كلمتا المرور الجديدتان غير متطابقتين.');
   return '';
  }
@@ -38,9 +38,9 @@
   const code=isCodeAccount(user);
   box.innerHTML=`<form class="sfma-section" id="sfma-password" novalidate>
     <h4>${esc(L('Change password','تغيير كلمة المرور'))}</h4>
-    <label>${esc(L('Current password','كلمة المرور الحالية'))}<input name="current" type="password" autocomplete="current-password" required${code?' inputmode="numeric"':''}></label>
-    <label>${esc(L('New password','كلمة المرور الجديدة'))}<input name="next" type="password" autocomplete="new-password" required${code?' inputmode="numeric"':''} placeholder="${esc(code?L('Digits only, 8 or more','أرقام فقط، 8 أو أكثر'):L('8 characters or more','8 أحرف أو أكثر'))}"></label>
-    <label>${esc(L('Repeat the new password','أعد كتابة كلمة المرور الجديدة'))}<input name="confirm" type="password" autocomplete="new-password" required${code?' inputmode="numeric"':''}></label>
+    <label>${esc(L('Current password','كلمة المرور الحالية'))}<input name="current" type="password" autocomplete="current-password" required dir="ltr"></label>
+    <label>${esc(L('New password','كلمة المرور الجديدة'))}<input name="next" type="password" autocomplete="new-password" required dir="ltr" placeholder="${esc(L('Letters or digits, 8 or more','حروف أو أرقام، 8 أو أكثر'))}"></label>
+    <label>${esc(L('Repeat the new password','أعد كتابة كلمة المرور الجديدة'))}<input name="confirm" type="password" autocomplete="new-password" required dir="ltr"></label>
     <p class="sf-dialog-error" role="alert" hidden></p><p class="sfma-done" role="status" hidden></p>
     <div class="sf-dialog-actions"><button type="submit" class="btn-primary">${esc(L('Change password','تغيير كلمة المرور'))}</button></div>
    </form>`;

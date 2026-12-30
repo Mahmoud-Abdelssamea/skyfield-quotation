@@ -16,7 +16,10 @@
   function add(input){
     if(!input||input.dataset.sfPwEye||input.type!=='password'||!input.parentNode)return;
     input.dataset.sfPwEye='1';style();
-    const wrap=document.createElement('span');wrap.className='sf-pw-wrap';input.parentNode.insertBefore(wrap,input);wrap.appendChild(input);
+    const wrap=document.createElement('span');wrap.className='sf-pw-wrap';
+    // A box written left to right on an Arabic page has its button on the right, clear of the characters.
+    const dir=input.getAttribute('dir');if(dir)wrap.setAttribute('dir',dir);
+    input.parentNode.insertBefore(wrap,input);wrap.appendChild(input);
     const btn=document.createElement('button');btn.type='button';btn.className='sf-pw-eye';btn.setAttribute('translate','no');set(btn,input,false);
     // Keep the cursor in the box when the button is pressed.
     btn.addEventListener('mousedown',e=>e.preventDefault());
