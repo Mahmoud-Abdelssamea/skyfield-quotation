@@ -2,7 +2,7 @@
 // proforma invoices, equipment, payroll). Fixed phrases are looked up as written; sentences that carry
 // numbers, dates or names are matched by SF_UI_AR_PATTERNS. Customer documents are never translated here.
 const SF_UI_AR_COMMERCIAL = Object.freeze({
-  "Purchase Orders":"أوامر الشراء","My payslip":"كشف الراتب",
+  "Purchase Orders":"أوامر الشراء","My payslip":"كشف الراتب","Payroll deductions":"خصومات الرواتب","Payroll PDF":"كشف الرواتب PDF","Payroll Excel":"كشف الرواتب Excel","Attendance PDF":"الحضور PDF",
   // Short notes above the quotation and invoice lists
   "How it works":"كيف يعمل",
   "Save each station as its own quotation, then add it as a project to create invoices.":"احفظ كل محطة كعرض سعر مستقل، ثم أضفه كمشروع لإنشاء الفواتير.",

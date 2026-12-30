@@ -17,7 +17,10 @@ const SF_USERS_ROLES=[
   ['hr',['HR','HR'],['Iqama and SEC-ID cards','الإقامات وبطاقات SEC-ID']],
   ['storekeeper',['Storekeeper','مدير مخزن'],['Equipment: add devices, record movements','الأجهزة: إضافة الأجهزة وتسجيل الحركات والنقل']],
   ['employee',['Employee','موظف'],['Attendance and own invoices for approval','تسجيل الحضور ورفع فواتيره للاعتماد']]];
-const sfUsersRoleName=k=>{const r=SF_USERS_ROLES.find(x=>x[0]===k);return r?sfUsersT(...r[1]):k};
+// A permission of its own, beside the roles (never given by one of them): the month's deductions, and after the approval the
+// payroll files with every salary. Not offered while creating an account.
+const SF_USERS_PAYROLL=['payroll_hr',['Payroll deductions','خصومات الرواتب'],['Monthly deductions, and the payroll and attendance files after approval','خصومات الشهر، وملفات الرواتب والحضور بعد الاعتماد']];
+const sfUsersRoleName=k=>{const r=[...SF_USERS_ROLES,SF_USERS_PAYROLL].find(x=>x[0]===k);return r?sfUsersT(...r[1]):k};
 const sfUsersRoles=u=>u.roles||{};
 function sfUsersDate(v){if(!v)return '';const d=new Date(v);return Number.isNaN(d.getTime())?'':`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`}
 function sfUsersMatches(u){
@@ -31,6 +34,7 @@ function sfUsersRoleBlocked(u,role){
   if(u.protected)return sfUsersT('The system administrator account cannot be changed here.','حساب مدير النظام لا يتغير من هنا.');
   if(['accountant','employee'].includes(role)&&u.commercial)return sfUsersT('Commercial accounts do not open attendance or the Accounts page.','الحسابات التجارية لا تفتح الحضور أو صفحة الحسابات.');
   if(['hr','storekeeper'].includes(role)&&['admin','viewer'].includes(u.equipment))return sfUsersT('This account has another equipment role.','هذا الحساب له دور آخر في الأجهزة.');
+  if(role==='payroll_hr'&&!sfUsersRoles(u).payroll_hr&&!u.equipment&&!(u.attendance_role&&u.attendance_active))return sfUsersT('Give the account a role first.','أضف دورًا للحساب أولًا.');
   return '';
 }
 
@@ -66,6 +70,7 @@ function sfUsersStyles(){
 .users-role[aria-pressed="true"]{border-style:solid;border-color:transparent;color:#fff}
 .users-role[data-users-role="accountant"][aria-pressed="true"]{background:#7B3FB4}.users-role[data-users-role="hr"][aria-pressed="true"]{background:#0E7C86}
 .users-role[data-users-role="storekeeper"][aria-pressed="true"]{background:#2E8B57}.users-role[data-users-role="employee"][aria-pressed="true"]{background:#2F5FC4}
+.users-role[data-users-role="payroll_hr"][aria-pressed="true"]{background:#A8480A}
 .users-role:disabled{cursor:not-allowed;opacity:.5}.users-role[aria-pressed="true"]:disabled{opacity:.75}
 .users-badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;background:#EEF0F4;color:var(--sf-navy)}
 .users-badge.owner{background:#1F3864;color:#fff}.users-badge.eq{background:#E8F5EC;color:var(--sf-ok-text)}.users-badge.off{background:#FDECEC;color:var(--sf-alert-text)}.users-badge.none{background:#F4F4F6;color:var(--sf-muted)}
@@ -97,7 +102,7 @@ function sfUsersStyles(){
 
 function sfUsersRolesCell(u){
   const r=sfUsersRoles(u);
-  const chips=SF_USERS_ROLES.map(([k,label,hint])=>{const blocked=sfUsersRoleBlocked(u,k);
+  const chips=[...SF_USERS_ROLES,SF_USERS_PAYROLL].map(([k,label,hint])=>{const blocked=sfUsersRoleBlocked(u,k);
     return `<button type="button" class="users-role" data-users-role="${k}" data-id="${u.user_id}" aria-pressed="${!!r[k]}"${blocked?' disabled':''} title="${sfUsersEsc(blocked||sfUsersT(...hint))}">${sfUsersEsc(sfUsersT(...label))}</button>`}).join('');
   const extra=[u.commercial==='full'?`<span class="users-badge owner">${sfUsersEsc(sfUsersT('System administrator','مدير النظام'))}</span>`:'',
     u.equipment==='admin'?`<span class="users-badge eq">${sfUsersEsc(sfUsersT('Equipment administrator','مدير الأجهزة'))}</span>`:'',
@@ -237,10 +242,11 @@ async function sfUsersSetAccess(id,area,value){
 async function sfUsersToggleRole(id,role){
   const u=sfUsersRows.find(r=>r.user_id===id);if(!u||sfUsersRoleBlocked(u,role))return;
   const on=!sfUsersRoles(u)[role],name=sfUsersName(u),label=sfUsersRoleName(role);
-  const extra=!on&&role==='employee'&&!sfUsersRoles(u).accountant?sfUsersT('The attendance account is archived (records are kept).','حساب الحضور هيتأرشف (السجلات محفوظة).'):'';
+  const extra=!on&&role==='employee'&&!sfUsersRoles(u).accountant?sfUsersT('The attendance account is archived (records are kept).','حساب الحضور هيتأرشف (السجلات محفوظة).')
+    :on&&role==='payroll_hr'?sfUsersT('This person records the monthly deductions. After you approve a month, they can download the payroll with every employee’s salary.','يسجّل هذا الشخص خصومات الشهر. وبعد اعتمادك للشهر يستطيع تنزيل كشف الرواتب وبه رواتب كل الموظفين.'):'';
   if(!(await sfConfirm({title:on?sfUsersT(`Give ${name} the role "${label}"?`,`إضافة دور «${label}» لـ ${name}؟`):sfUsersT(`Remove the role "${label}" from ${name}?`,`إزالة دور «${label}» من ${name}؟`),
     message:extra,ok:on?sfUsersT('Give role','إضافة الدور'):sfUsersT('Remove role','إزالة الدور'),danger:!on})))return;
-  const {error}=await sfDb.rpc('sf_users_set_role',{p_user:id,p_role:role,p_on:on});
+  const {error}=role==='payroll_hr'?await sfDb.rpc('sf_users_set_payroll_hr',{p_user:id,p_on:on}):await sfDb.rpc('sf_users_set_role',{p_user:id,p_role:role,p_on:on});
   sfUsersNote=error?{ok:false,text:sfUsersError(error)}:SF_USERS_SAVED();
   await sfUsersLoad();
 }

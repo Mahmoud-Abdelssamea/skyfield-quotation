@@ -176,12 +176,6 @@ function payrollApproveCurrent(){if(!sfCurrentPayroll)return;sfCurrentPayroll.st
 function payrollRenderSaved(){const root=document.getElementById('payroll-saved-list');if(!root)return;const q=(document.getElementById('payroll-search')?.value||'').toLowerCase();const list=sfPayrollSheets.filter(s=>{const p=projects.find(x=>x.id===s.projectId);return[s.month,p?.name,s.status].join(' ').toLowerCase().includes(q)});root.innerHTML=list.length?list.map(s=>{const p=projects.find(x=>x.id===s.projectId);const total=(s.rows||[]).reduce((a,r)=>a+payrollCalcStandalone(r,s.standardDays).net,0);return`<div class="payroll-sheet-card"><strong>${escHtml(s.month)} — ${escHtml(p?.name||'General')}</strong><small>${s.rows.length} employees · ${fmtSAR(total)} · ${escHtml(s.status||'draft')}</small><div class="payroll-sheet-card-actions"><button class="btn-sm" onclick="payrollLoadSheet('${s.id}')">Open</button><button class="btn-sm" onclick="payrollExportXlsx('${s.id}')">Excel</button>${s.status==='approved'?'':`<button class="btn-sm" onclick="payrollDeleteSheet('${s.id}')">Delete</button>`}</div></div>`}).join(''):'<div class="empty-resource" style="grid-column:1/-1">No monthly sheets saved yet.</div>';updateSidebarCounts()}
 function payrollSheetForAction(id){return id?sfPayrollSheets.find(x=>x.id===id):sfCurrentPayroll}
 
-function payrollPrint(){
- const sheet=sfCurrentPayroll;if(!sheet?.rows?.length){alert('No payroll data to print.');return}
- const w=window.open('','_blank');if(!w){alert('اسمح بالنوافذ المنبثقة للطباعة. / Allow pop-ups to print.');return}
- w.onload=()=>{w.focus();w.print()};
- w.document.write(sfPayrollPrintHtml(sheet));w.document.close();
-}
 
 
 

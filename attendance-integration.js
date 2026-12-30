@@ -290,8 +290,10 @@ async function sfPayrollFillFromAttendance({auto=false}={}){
   const [y,m]=month.split('-').map(Number),end=`${m===12?y+1:y}-${String(m===12?1:m+1).padStart(2,'0')}-01`;
   const records=[];
   for(let o=0;;o+=1000){const {data,error}=await sfDb.from('sf_daily_records').select('user_id,day,status,leave_type,overtime,overtime_amount,allowance,review').gte('day',month+'-01').lt('day',end).order('day').order('id').range(o,o+999);if(error)throw error;records.push(...data);if(data.length<1000)break}
-  if(sfCurrentPayroll!==sheet||sheet.month!==month)return;
   const today=sfRiyadhToday();if(month>today.slice(0,7))throw Error('لا يمكن حساب راتب شهر مستقبلي');
+  // From January 2027 the deductions are the lines HR recorded for the month (payroll-hr.js).
+  const hrRound=sfPayrollHrRound(sheet);if(hrRound)await sfPayrollHrLoad(month);
+  if(sfCurrentPayroll!==sheet||sheet.month!==month)return;
   const summary=sfPayrollAttendanceSummary(records,month,sfPayrollRule(),30,today);
   const have=new Set(sheet.rows.map(r=>r.engineerId));
   if(!sheet.projectId)for(const eng of sfEngineers)if(!have.has(eng.id)){sheet.rows.push(payrollRowFromEngineer(eng));have.add(eng.id)}
@@ -306,7 +308,7 @@ async function sfPayrollFillFromAttendance({auto=false}={}){
    Object.assign(r,{salaryModel:2,baseSalary:sfNum(eng.monthly),housingTransport:sfNum(eng.housingTransport),carAllowance:sfNum(eng.carAllowance??eng.siteCar),attendanceDays:v.days,siteAllowance:v.allowance,overtimeHours:v.otHours,attendanceOvertimeAmount:v.otAmount,overtimeRate:v.otHours?v.otAmount/v.otHours:sfNum(eng.overtime),attSummary:{...v},attFill:{attendanceDays:v.days,overtimeHours:v.otHours,siteAllowance:v.allowance,at:new Date().toISOString()}});
    filled++;
   }
-  sheet.rows=nextRows;sheet.standardDays=30;sheet.salaryModel=2;sheet.attendanceRule=sfPayrollRule();sheet.attendanceLoadedMonth=month;sheet.updatedAt=new Date().toISOString();
+  sheet.rows=nextRows;if(hrRound)sfPayrollHrApply(sheet);sheet.standardDays=30;sheet.salaryModel=2;sheet.attendanceRule=sfPayrollRule();sheet.attendanceLoadedMonth=month;sheet.updatedAt=new Date().toISOString();
   payrollRenderRows();sfPayrollStatus(`تم حساب ${filled} مهندس — راجع الغياب والأيام غير المسجلة ثم احفظ الشهر. أسعار الإضافي المختلفة تُجمع بقيمها المعتمدة.`);return true;
  }catch(error){sfPayrollStatus('تعذر حساب الرواتب: '+error.message);return false}
  finally{sfPayrollFillBusy=false;if(sfPayrollFillAgain){sfPayrollFillAgain=false;setTimeout(()=>void sfPayrollFillFromAttendance(),0)}}
@@ -478,11 +480,18 @@ payrollApproveCurrent=async function(){
   const text=`لا يمكن الاعتماد بعد: يوجد حضور لم يُراجع — ${who}. اعتمد هذه الأيام أو صحّحها من صفحة الحضور، ثم اضغط اعتماد مرة أخرى. / Cannot approve yet: review the pending or rejected attendance first.`;
   sfPayrollStatus(text);sfPayrollApproveNotice(text);return;
  }
- if(sheet.month===sfRiyadhToday().slice(0,7)||sheet.rows.some(r=>r.attSummary?.unrecorded)){
-  if(!(await sfConfirm({title:sfLang('Did you review absences and leave before approving?','هل راجعت الغياب والإجازات قبل الاعتماد؟'),
-    message:sfLang('Unrecorded and remaining days are not deducted automatically; they are paid as part of the fixed salary.','الأيام غير المسجلة والأيام المتبقية لا تخصم تلقائيًا، وتُحسب ضمن الراتب الثابت.'),
-    ok:sfLang('Approve month','اعتماد الشهر')})))return;
+ const hrRound=sfPayrollHrRound(sheet),stop=hrRound?sfPayrollHrStop(sheet):'';
+ if(stop){sfPayrollStatus(stop);sfPayrollApproveNotice(stop);return}
+ const openDays=sheet.month===sfRiyadhToday().slice(0,7)||sheet.rows.some(r=>r.attSummary?.unrecorded);
+ if(openDays||hrRound){
+  const days=openDays?sfLang('Unrecorded and remaining days are not deducted automatically; they are paid as part of the fixed salary.','الأيام غير المسجلة والأيام المتبقية لا تخصم تلقائيًا، وتُحسب ضمن الراتب الثابت.'):'';
+  if(!(await sfConfirm({title:hrRound?sfPayrollHrQuestion(sheet):sfLang('Did you review absences and leave before approving?','هل راجعت الغياب والإجازات قبل الاعتماد؟'),
+    message:[days,hrRound?sfPayrollHrConsequence(sheet):''].filter(Boolean).join(' '),ok:sfLang('Approve month','اعتماد الشهر')})))return;
  }
  if(!sheet.rows.length||!sfValidatePayrollUnique(sheet))return;
- sheet.status='approved';return await sfSimplePayrollSaveBase();
+ if(!hrRound){sheet.status='approved';return await sfSimplePayrollSaveBase()}
+ if(!(await sfPayrollHrHold(sheet)))return;
+ sheet.status='approved';const saved=await sfSimplePayrollSaveBase();
+ if(saved&&sheet.projectId)await sfPayrollHrRelease(sheet); // one project's sheet does not close the month for HR
+ return saved;
 };

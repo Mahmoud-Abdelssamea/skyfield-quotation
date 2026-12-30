@@ -42,7 +42,7 @@ function sfPayslipModel(slip){
   const absent=n(d.absent),unpaid=n(d.unpaidLeave),known=absent+unpaid===off;
   const reason=known&&absent&&!unpaid?['غياب','Absence']:known&&unpaid&&!absent?['إجازة بدون راتب','Unpaid leave']:known&&absent?['غياب وإجازة بدون راتب','Absence and unpaid leave']:['أيام غير مستحقة','Unpaid days'];
   const deductions=[...(unearned>0?[{ar:reason[0],en:reason[1],amount:unearned,noteAr:`${off} يوم من ${days}`,noteEn:`${off} of ${days} days`}]:[]),
-    ...(listed?lines.map(x=>({ar:'خصم',en:'Deduction',amount:round(n(x.amount)),noteAr:String(x.reason||''),noteEn:String(x.reason||''),once:true})):other>0?[{ar:'خصومات أخرى',en:'Other deductions',amount:other,noteAr:'',noteEn:''}]:[])];
+    ...(listed?lines.map(x=>({ar:x.kind==='insurance'?'تأمينات':'خصم',en:x.kind==='insurance'?'Insurance':'Deduction',amount:round(n(x.amount)),noteAr:String(x.reason||''),noteEn:String(x.reason||''),once:true})):other>0?[{ar:'خصومات أخرى',en:'Other deductions',amount:other,noteAr:'',noteEn:''}]:[])];
   const count=v=>v==null?null:n(v);
   return {month:slip.month,name:r.name||'',employeeNo:r.employeeNo||'',profession:r.profession||'',approved:slip.approved_at||'',payments,deductions,gross,deducted:round(deductions.reduce((s,x)=>s+x.amount,0)),net,
     days:[['أيام العمل','Working days',count(d.worked)],['إجازة مدفوعة','Paid leave',count(d.paidLeave)],['إجازة بدون راتب','Unpaid leave',count(d.unpaidLeave)],['غياب','Absence',count(d.absent)],['الأيام المدفوعة','Paid days',`${paid} / ${days}`]].filter(x=>x[2]!==null)};

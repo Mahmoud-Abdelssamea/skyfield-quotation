@@ -426,7 +426,7 @@ let sfUiObserver=null;
 let sfUiMutationGuard=false;
 const sfUiOriginalText=new WeakMap();
 const sfUiOriginalAttrs=new WeakMap();
-const SF_UI_EXCLUDE_SELECTOR='.sf-language-switcher,#preview-doc,#pi-preview-doc,.pi-lang,.pi-texts,.pi-page,.po-doc,script,style';
+const SF_UI_EXCLUDE_SELECTOR='.sf-language-switcher,#preview-doc,#pi-preview-doc,.pi-lang,.pi-texts,.pi-page,.po-doc,.ps-paper,script,style';
 
 const SF_COMPANY_CONDITION_DEFAULTS_KEY='sfCompanyConditionDefaultsV1';
 
@@ -559,6 +559,7 @@ setCloudStatus('saving','Checking secure session…');
 const initialModule=localStorage.getItem('sfLastModule')||'dashboard';
 setTimeout(()=>{
   const safe=['dashboard','activities','equipment','costplanning','conditions','projects','quotes','proformas','analytics','engineers','payroll','costsettings'].includes(initialModule)?initialModule:'dashboard';
+  if(!sfAuthReady&&['engineers','payroll'].includes(safe))return; // opened after sign-in; asking now only shows "no access"
   showTab(safe,document.querySelector(`.side-nav-btn[data-module="${['activities','equipment','costplanning','conditions'].includes(safe)?'activities':safe}"]`));
 },0);
 

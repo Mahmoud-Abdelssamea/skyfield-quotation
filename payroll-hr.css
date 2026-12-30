@@ -1,0 +1,50 @@
+/* The payroll round with HR: HR's page and the deductions on the payroll page (payroll-hr.js). */
+#sf-payrollhr-panel{box-sizing:border-box;width:100%;max-width:1080px;min-width:0;padding:20px;font-size:15px;line-height:1.6}
+.ph-month{display:inline-flex;align-items:center;gap:8px;margin:0 0 16px;font-size:14px;font-weight:600;color:var(--sf-navy)}
+.ph-month select{font:inherit;font-weight:400;padding:8px 11px;border:1px solid #c9cfdc;border-radius:9px;background:#fff;color:var(--sf-text)}
+.ph-steps{list-style:none;margin:0 0 18px;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.ph-steps li{border-top:4px solid var(--sf-line);padding-top:7px;font-size:13px;font-weight:600;color:var(--sf-muted);line-height:1.45}
+.ph-steps li.done{border-color:var(--sf-ok);color:var(--sf-ok-text)}.ph-steps li.now{border-color:var(--sf-orange);color:var(--sf-navy)}
+.ph-msg{margin:0 0 14px;padding:11px 14px;border-radius:10px;background:#fff;border:1px solid var(--sf-line);font-size:14px}
+.ph-msg.ok{background:#eef7f1;border-color:#cde5d6;color:var(--sf-ok-text)}.ph-msg.wait{background:#FFF1E0;border-color:#f6dcbc;color:var(--sf-warn-text)}
+.ph-msg.bad{background:#fbeceb;border-color:#efc9c7;color:var(--sf-alert-text)}
+.ph-act.ph-files{margin:0}
+.ph-act{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 0;align-items:center}
+.ph-btn{font:inherit;font-size:14px;font-weight:600;padding:10px 18px;border-radius:9px;border:1px solid var(--sf-line);background:#fff;color:var(--sf-navy);cursor:pointer;transition:transform 140ms ease-out}
+.ph-btn.go{background:var(--sf-orange);border-color:var(--sf-orange);color:#fff}.ph-btn.small{padding:7px 12px;font-size:13px;white-space:nowrap}
+.ph-btn.quiet{border-color:transparent;background:none;color:var(--sf-alert-text);padding-inline:6px}
+.ph-btn:active{transform:scale(.97)}.ph-btn:focus-visible,.ph-form input:focus-visible,.ph-form select:focus-visible{outline:2px solid var(--sf-orange);outline-offset:2px}
+@media(hover:hover) and (pointer:fine){.ph-btn:hover{border-color:var(--sf-navy)}.ph-btn.go:hover{background:#d15608;border-color:#d15608}.ph-btn.quiet:hover{border-color:transparent;text-decoration:underline}}
+.ph-box{background:#fff;border:1px solid var(--sf-line);border-radius:12px;overflow:hidden}
+.ph-scroll{overflow-x:auto}
+.ph-t{width:100%;border-collapse:collapse;font-size:14px}
+.ph-t th{font-size:13px;font-weight:600;color:var(--sf-muted);text-align:start;padding:11px 14px;border-bottom:1px solid var(--sf-line);white-space:nowrap}
+.ph-t td{padding:12px 14px;border-bottom:1px solid var(--sf-line);vertical-align:top}.ph-t tbody tr:last-child td{border-bottom:0}
+.ph-t .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.ph-t td.n bdi{direction:ltr;display:inline-block}
+.ph-t td small{display:block;color:var(--sf-muted);font-size:12.5px;line-height:1.5;white-space:normal}.ph-t .net{font-weight:700;color:var(--sf-navy)}
+.ph-t tfoot td{background:#f4f6fb;font-weight:700;border-top:1px solid var(--sf-line);border-bottom:0}
+.ph-open>td{border-bottom:0}.ph-edit>td{background:#f8f9fc;padding:4px 14px 16px}
+.ph-lines{list-style:none;margin:0 0 12px;padding:0}.ph-lines li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:7px 0;border-bottom:1px solid var(--sf-line)}
+.ph-lines b{font-variant-numeric:tabular-nums;min-width:6em}.ph-lines span{flex:1 1 160px;overflow-wrap:anywhere}
+.ph-form{display:grid;grid-template-columns:130px 120px 1fr auto;gap:10px;align-items:end;max-width:720px}
+.ph-form label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--sf-navy)}
+.ph-form input:disabled{background:#eef1f6;color:var(--sf-muted)}
+.ph-form input,.ph-form select{font:inherit;font-size:15px;font-weight:400;padding:9px 11px;border:1px solid #c9cfdc;border-radius:9px;background:#fff;color:var(--sf-text);min-width:0;width:100%;box-sizing:border-box}
+.ph-err{grid-column:1/-1;margin:0;color:var(--sf-alert-text);font-size:13.5px;font-weight:600}
+.ph-dl{list-style:none;margin:0;padding:0;max-width:560px}.ph-dl li{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 16px;font-size:15px}.ph-dl li+li{border-top:1px solid var(--sf-line)}.ph-dl b{color:var(--sf-muted);font-weight:600;font-size:14px}
+.ph-none{text-align:center;padding:40px 20px;color:var(--sf-muted)}.ph-none h2{margin:0 0 4px;font-size:17px;color:var(--sf-navy)}.ph-none p{margin:0}
+@media(max-width:760px){
+ #sf-payrollhr-panel{padding:14px 12px 18px}
+ .ph-steps li{font-size:12px}
+ .ph-t.cards thead{display:none}.ph-t.cards tbody tr{display:grid;grid-template-columns:repeat(3,1fr);padding:12px 14px;border-bottom:1px solid var(--sf-line);gap:6px 12px}.ph-t.cards tbody td{border:0;padding:0;background:none}
+ .ph-t.cards td.who,.ph-t.cards td.wide{grid-column:1/-1}.ph-t.cards td.n{white-space:normal}.ph-t.cards td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--sf-muted);font-weight:400}
+ .ph-t.cards tbody tr.ph-edit,.ph-t.cards tbody tr.ph-edit>td{display:block;background:#f8f9fc}.ph-t.cards tbody tr.ph-open{border-bottom:0}
+ .ph-t.cards tfoot tr{display:grid;grid-template-columns:repeat(3,1fr);padding:12px 14px;background:#f4f6fb;gap:6px 12px}.ph-t.cards tfoot td:first-child{grid-column:1/-1}.ph-t.cards td.mid{grid-column:span 2}.ph-t.cards tfoot td{padding:0;background:none;border:0}.ph-t.cards tfoot td:empty{display:none}
+ .ph-form{grid-template-columns:1fr}.ph-act .ph-btn{flex:1 1 100%}
+}
+@media(prefers-reduced-motion:reduce){.ph-btn{transition:none}.ph-btn:active{transform:none}}
+.ph-btn:disabled{opacity:.55;cursor:default}
+.ph-none .ph-btn{margin-top:14px}
+#tab-payroll .payroll-table td .ph-reasons{white-space:normal;line-height:1.6}
+#tab-payroll .pay-hr{margin-top:18px;border-top:1px solid #d5deea;padding-top:14px}#tab-payroll .pay-hr h4{margin:0 0 6px;font-size:14px;color:var(--sf-navy)}
+#tab-payroll .pay-hr .ph-form label{display:flex}#tab-payroll .pay-hr .ph-form input,#tab-payroll .pay-hr .ph-form select{margin-top:0;font-size:14px}
