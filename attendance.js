@@ -723,22 +723,30 @@ function renderMonthSummary(){
  }
  // The engineer's own site allowance for the month (rejected days left out; pending days counted until reviewed),
  // capped from December 2026 at 1300 for a whole month inside Riyadh and 2100 outside (see siteAllowanceCap).
- const cap=siteAllowanceCap(month,siteDays.inside,siteDays.outside),capped=cap!==null&&Math.round(allowance*100)/100>cap,before=allowance;if(capped)allowance=cap;
+ const cap=siteAllowanceCap(month,siteDays.inside,siteDays.outside),capped=cap!==null&&Math.round(allowance*100)/100>cap;if(capped)allowance=cap;
  $('monthProjectSummary').innerHTML=`<span><b>${monthSaved.size} ${esc(tr('يوم مسجل'))}</b><br>${otHours} ${esc(tr('ساعة إضافية'))}</span>`
-  +`<span>${esc(tr('بدل الموقع'))}<br><b>${esc(sar(allowance))}</b>${capped?`<small>${esc(tr('سقف الشهر'))} · ${esc(tr('قبل السقف'))} ${esc(money(before))}</small>`:''}</span>`+[...groups.values()].map(g=>`<span>${esc(g.name)}<br><b>${g.count} ${esc(tr('أيام'))}</b></span>`).join('');
+  +`<span>${esc(tr('بدل الموقع'))}<br><b>${esc(sar(allowance))}</b>${capped?`<small>${esc(tr('الحد الأقصى للشهر'))}</small>`:''}</span>`+[...groups.values()].map(g=>`<span>${esc(g.name)}<br><b>${g.count} ${esc(tr('أيام'))}</b></span>`).join('');
 }
 // Monthly site-allowance cap from December 2026: a whole month inside Riyadh at most 1300 riyal, outside at most
 // 2100 (26 days without Fridays); a mixed month in proportion to its days. Null = no cap. Same rule as
 // sf_site_allowance_cap (supabase/attendance/38-site-allowance-cap.sql) and sfSiteAllowanceCap in attendance-integration.js.
 function siteAllowanceCap(ym,inside,outside){const i=Number(inside)||0,o=Number(outside)||0;if(!ym||String(ym)<'2026-12'||i+o<=0)return null;return Math.round((1300*i+2100*o)/(i+o)*100)/100}
+// What one period pays: its daily amounts, brought down to the month's maximum together with the other periods, so that
+// the periods add up to the month total above. A rejected period shows what it would pay.
+function periodAllowance(group){
+ const own=new Set(group.rows.map(r=>r.day)),days={inside:0,outside:0};let raw=0;
+ for(const r of monthSaved.values())if(r.review!=='rejected'||own.has(r.day)){raw+=Number(r.allowance)||0;if(days[r.status]!==undefined)days[r.status]++}
+ const total=group.rows.reduce((s,r)=>s+(Number(r.allowance)||0),0),cap=siteAllowanceCap(String(group.rows[0].day||'').slice(0,7),days.inside,days.outside),capped=cap!==null&&Math.round(raw*100)/100>cap;
+ return {total:capped?Math.round(total*cap/raw*100)/100:total,capped};
+}
 function renderMonthEntries(){
  periodGroups=groupAttendancePeriods([...monthSaved.values()]);
  $('periodCount').textContent=periodGroups.length+' '+tr('فترة');
  $('monthEntryRows').innerHTML=periodGroups.map((group,i)=>{
   const row=group.rows[0],reviews=[...new Set(group.rows.map(r=>r.review))],locked=group.rows.some(r=>r.review==='approved'),review=reviews.length===1?reviews[0]:'mixed';
   const status=tr(labels[row.status])+(row.status==='leave'?' · '+tr({annual:'سنوية',sick:'مرضية',emergency:'طارئة',unpaid:'بدون راتب'}[row.leave_type]):''),project=projects.find(p=>String(p.id)===String(row.project_id))?.name;
-  return `<tr class="${editingPeriod?.key===group.key?'editing':''}"><td data-label="${esc(tr('الفترة'))}"><span class="period-dates">${group.from} → ${group.to}</span>${group.skipFriday?`<small>${esc(tr('باستثناء الجمعة'))}</small>`:''}${group.skipWeekend?`<small>${esc(tr('باستثناء الجمعة والسبت'))}</small>`:''}</td><td data-label="${esc(tr('المشروع / الحالة'))}"><b>${esc(project||status)}</b>${project?`<small>${esc(status)}</small>`:''}${row.notes?`<small>${esc(row.notes)}</small>`:''}</td><td data-label="${esc(tr('عدد الأيام'))}">${group.rows.length}</td><td data-label="${esc(tr('البدل'))}">${(()=>{const total=group.rows.reduce((s,r)=>s+(Number(r.allowance)||0),0),rates=[...new Set(group.rows.map(r=>Number(r.allowance)||0))];
-   return total?`<b>${esc(sar(total))}</b>${rates.length===1?`<small>${esc(money(rates[0]))} × ${group.rows.length}</small>`:''}`:'—'})()}</td><td data-label="${esc(tr('إضافي / يوم'))}">${Number(row.overtime)||0}</td><td data-label="${esc(tr('الاعتماد'))}"><span class="status-badge ${review}">${esc(tr(labels[review]||'حالات اعتماد مختلفة'))}</span>${(()=>{const note=group.rows.find(r=>r.review==='rejected'&&r.review_note)?.review_note;return note?`<small class="review-note">${esc(tr('سبب الرفض'))}: ${esc(note)}</small>`:''})()}</td><td data-label="${esc(tr('إجراءات'))}">${locked?`<small>${esc(tr('مقفولة — بها أيام معتمدة'))}</small>`:`<div class="actions"><button type="button" class="secondary" data-edit-period="${i}" ${monthBusy||!monthReady?'disabled':''}>${esc(tr('تعديل'))}</button><button type="button" class="delete-period" data-delete-period="${i}" ${monthBusy||!monthReady?'disabled':''}>${esc(tr('مسح'))}</button></div>`}</td></tr>`;
+  return `<tr class="${editingPeriod?.key===group.key?'editing':''}"><td data-label="${esc(tr('الفترة'))}"><span class="period-dates">${group.from} → ${group.to}</span>${group.skipFriday?`<small>${esc(tr('باستثناء الجمعة'))}</small>`:''}${group.skipWeekend?`<small>${esc(tr('باستثناء الجمعة والسبت'))}</small>`:''}</td><td data-label="${esc(tr('المشروع / الحالة'))}"><b>${esc(project||status)}</b>${project?`<small>${esc(status)}</small>`:''}${row.notes?`<small>${esc(row.notes)}</small>`:''}</td><td data-label="${esc(tr('عدد الأيام'))}">${group.rows.length}</td><td data-label="${esc(tr('البدل'))}">${(()=>{const {total,capped}=periodAllowance(group),rates=[...new Set(group.rows.map(r=>Number(r.allowance)||0))];
+   return total?`<b>${esc(sar(total))}</b>${capped?`<small>${esc(tr('بعد الحد الأقصى للشهر'))}</small>`:rates.length===1?`<small>${esc(money(rates[0]))} × ${group.rows.length}</small>`:''}`:'—'})()}</td><td data-label="${esc(tr('إضافي / يوم'))}">${Number(row.overtime)||0}</td><td data-label="${esc(tr('الاعتماد'))}"><span class="status-badge ${review}">${esc(tr(labels[review]||'حالات اعتماد مختلفة'))}</span>${(()=>{const note=group.rows.find(r=>r.review==='rejected'&&r.review_note)?.review_note;return note?`<small class="review-note">${esc(tr('سبب الرفض'))}: ${esc(note)}</small>`:''})()}</td><td data-label="${esc(tr('إجراءات'))}">${locked?`<small>${esc(tr('مقفولة — بها أيام معتمدة'))}</small>`:`<div class="actions"><button type="button" class="secondary" data-edit-period="${i}" ${monthBusy||!monthReady?'disabled':''}>${esc(tr('تعديل'))}</button><button type="button" class="delete-period" data-delete-period="${i}" ${monthBusy||!monthReady?'disabled':''}>${esc(tr('مسح'))}</button></div>`}</td></tr>`;
  }).join('')||`<tr><td colspan="7" class="empty-state">${esc(tr(monthReady?'لا توجد فترات مسجلة. أضف أول فترة من النموذج أعلاه.':'جاري تحميل الفترات…'))}</td></tr>`;
  renderMonthSummary();updateRangeControls();
 }
@@ -852,7 +860,7 @@ async function reloadEngineerDirectory(){
 $('engineerSearch').oninput=renderEngineerList;
 $('engineerFilters').onclick=e=>{const b=e.target.closest('[data-eng-filter]');if(!b)return;engineerFilter=b.dataset.engFilter;renderEngineerList()};
 Object.assign(translations,{'بدل الموقع':'Site allowance'});
-Object.assign(translations,{'سقف الشهر':'Monthly cap','سقف بدل الشهر':'Monthly allowance cap','قبل السقف':'before cap'});
+Object.assign(translations,{'الحد الأقصى للشهر':'Monthly maximum','بعد الحد الأقصى للشهر':'after the monthly maximum','سقف بدل الشهر':'Monthly allowance cap','قبل السقف':'before cap'});
 Object.assign(translations,{'يحتاج انتباه':'Needs attention','البدلات غير محددة':'Allowances not set','بطاقة SEC منتهية':'SEC card expired','لا يوجد بريد للتذكير':'No reminder email','بطاقة SEC':'SEC card','إجراءات أخرى':'More actions','تغييرات غير محفوظة':'Unsaved changes'});
 // Accounts (engineers, accountants and the others) are created in one place: the Users & Permissions page.
 $('showCreateEngineer').onclick=()=>{try{if(window.parent!==window&&typeof window.parent.showTab==='function'){window.parent.showTab('users');return}}catch{}location.href='index.html#users'};
