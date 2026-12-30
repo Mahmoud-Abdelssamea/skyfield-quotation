@@ -104,6 +104,7 @@ function sfPayslipStyles(){
 .ps-lock h3{margin:0 0 4px;font-size:18px;color:var(--sf-navy)}.ps-lock p{margin:0;font-size:14px}.ps-lock h4{display:none}
 .ps-lock form{display:flex;flex-direction:column;gap:14px;margin:18px 0}.ps-lock label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;color:var(--sf-navy)}
 .ps-lock input{font:inherit;font-size:16px;font-weight:400;padding:11px 12px;border:1px solid var(--sf-line);border-radius:9px;background:#fff;color:var(--sf-text)}.ps-lock input:focus{outline:2px solid var(--sf-orange);outline-offset:0;border-color:var(--sf-orange)}
+.ps-lock [data-ps-password]>p{margin:18px 0 12px}.ps-lock [data-ps-password]>.ps-btn{width:100%;margin-bottom:18px}
 .ps-lock .btn-primary{width:100%;justify-content:center;text-align:center;font-size:15px;padding:12px}.ps-lock .ps-hint{color:var(--sf-muted);font-size:13px}
 .ps-wait.ps-done{background:#eef7f1;color:var(--sf-ok-text)}
 .ps-wait{margin:0 0 14px;padding:10px 14px;border-radius:10px;background:#FFF1E0;color:var(--sf-warn-text);font-size:14px;line-height:1.7}
@@ -138,8 +139,22 @@ function sfPayslipLocked(panel){
   const text=sfPayslip.ready.length?T(`Your payslip for ${sfPayslipMonth(sfPayslip.ready[0],'en')} is ready. Replace the password the company gave you to open it.`,`كشف راتب ${sfPayslipMonth(sfPayslip.ready[0],'ar')} جاهز. غيّر كلمة المرور التي استلمتها من الشركة لعرضه.`)
     :T('Your payslip will appear here. To keep it private, first replace the password the company gave you.','سيظهر كشف راتبك هنا. لحماية بياناتك، غيّر أولًا كلمة المرور التي استلمتها من الشركة.');
   panel.innerHTML=`<div class="ps-lock" data-ps-lock="${e(mark)}"><h3>${e(T('Change your password first','غيّر كلمة المرور أولًا'))}</h3><p>${e(text)}</p><div data-ps-password></div><p class="ps-hint">${e(T('Forgot the current password? Ask the administration for a new one, then change it here.','نسيت كلمة المرور الحالية؟ اطلب من الإدارة كلمة جديدة، ثم غيّرها من هنا.'))}</p></div>`;
-  void window.sfPasswordFormInto?.(panel.querySelector('[data-ps-password]'));
+  return sfPayslipForm(panel);
 }
+// The form needs the connection: say so while it loads, and offer another try when it does not come.
+async function sfPayslipForm(panel){
+  const old=panel.querySelector('[data-ps-password]');if(!old)return;
+  const T=sfPayslipT,e=escHtml,box=old.cloneNode(false);old.replaceWith(box); // an earlier, slower try can no longer write here
+  box.innerHTML=`<p class="ps-hint" role="status">${e(T('Loading…','جارٍ التحميل…'))}</p>`;
+  let ok=false;
+  try{
+    if(!window.sfPasswordFormInto&&document.readyState==='loading')await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));
+    ok=await Promise.race([window.sfPasswordFormInto?.(box),new Promise(done=>setTimeout(done,SF_PAYSLIP_WAIT,false))]);
+  }catch(error){console.warn('Password form not loaded',error)}
+  if(ok||!box.isConnected||box.querySelector('form'))return;
+  box.innerHTML=`<p role="alert">${e(T('The password form did not load. Check the connection, then try again.','تعذر تحميل خانات كلمة المرور. تحقق من الاتصال ثم أعد المحاولة.'))}</p><button type="button" class="ps-btn" data-ps-form-retry>${e(T('Try again','إعادة المحاولة'))}</button>`;
+}
+const SF_PAYSLIP_WAIT=15000;
 function sfPayslipPrint(){
   const slip=sfPayslipCurrent();if(!slip)return;
   const w=window.open('','_blank');if(!w){sfNotice(sfPayslipT('Allow pop-ups to print.','اسمح بالنوافذ المنبثقة للطباعة.'));return}
@@ -205,6 +220,7 @@ sfSetInterfaceLanguage=function(lang,persist=true){sfPayslipBaseLanguage(lang,pe
 document.addEventListener('click',e=>{
   if(!e.target.closest?.('#sf-payslip-panel'))return;
   if(e.target.closest('[data-ps-print]'))return sfPayslipPrint();
+  if(e.target.closest('[data-ps-form-retry]'))return void sfPayslipForm(document.getElementById('sf-payslip-panel'));
   if(e.target.closest('[data-ps-retry]'))void sfPayslipReload();
 });
 // The password was changed here or in "My account": ask the server again and open what is ready.
