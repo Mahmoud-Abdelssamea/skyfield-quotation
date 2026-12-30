@@ -706,7 +706,7 @@ function updateRangeControls(){
  $('attendanceMonth').disabled=monthBusy;$('reloadAttendance').disabled=monthBusy;
  $('applyRange').textContent=tr(editingPeriod?'حفظ التعديل':'إضافة الفترة');$('rangeFormTitle').textContent=tr(editingPeriod?'تعديل فترة الحضور':'إضافة فترة حضور');
  $('cancelPeriodEdit').hidden=!editingPeriod;$('rangeEditHint').hidden=!editingPeriod;applyProjectLocation();
- $('quickTimesheet').disabled=disabled||!monthSaved.size;$('timesheetOptions').disabled=monthBusy;
+ $('quickTimesheet').disabled=disabled||!monthSaved.size;
 }
 function resetPeriodForm(){
  editingPeriod=null;periodFormDirty=false;$('rangeForm').reset();
@@ -822,10 +822,9 @@ $('attendanceMonth').onchange=async()=>{const next=$('attendanceMonth').value;if
 $('reloadAttendance').onclick=async()=>{if(await mayDiscardForm())run(async()=>{await loadAttendanceMonth(true);message('')})};
 $('quickTimesheet').onclick=()=>run(async()=>{
  if(monthBusy||!monthReady||!me)return;
- $('month').value=attendanceMonthKey;renderTimesheetControls();$('timesheetEngineer').value=me.user_id;$('timesheetProject').value='all';$('timesheetReview').value=$('quickExportReview').value;
+ $('month').value=attendanceMonthKey;renderTimesheetControls();$('timesheetEngineer').value=me.user_id;
  $('quickTimesheet').disabled=true;try{await exportEngineerTimesheets(false)}finally{updateRangeControls()}
 });
-$('timesheetOptions').onclick=()=>{if(!me)return;$('month').value=attendanceMonthKey;setAttendanceView('monthlySection');setApprovalType('attendance');$('timesheetExportPanel').open=true;renderTimesheetControls();$('timesheetEngineer').value=me.user_id;$('timesheetReview').value=$('quickExportReview').value;run(refresh)};
 window.addEventListener('beforeunload',event=>{if(monthlyDirty()){event.preventDefault();event.returnValue=''}});
 function activeEngineer(id){return me?.role==='admin'&&members.find(m=>m.user_id===id&&m.role==='engineer'&&m.is_active!==false)}
 function validEngineerPassword(password){return typeof password==='string'&&/^[0-9]{8,}$/.test(password)}

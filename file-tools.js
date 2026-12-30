@@ -73,13 +73,17 @@ async function sfTablePdf({title,sub='',cols,rows,foot=null,key=[],sign=[],size=
  if(sign.length){y+=96;const w=(W-2*M)/sign.length;sign.forEach((s,i)=>{const mid=W-M-w*(i+.5);x.strokeStyle='#172b49';x.beginPath();x.moveTo(mid-w*.32,y);x.lineTo(mid+w*.32,y);x.stroke();face(22);x.fillStyle='#172b49';x.textAlign='center';x.fillText(s,mid,y+28)})}
  if(labels.length){y+=32;const w=(W-2*M)/labels.length;face(25,true);x.fillStyle=k.text;x.textAlign='center';labels.forEach((s,i)=>x.fillText(s,W-M-w*(i+.5),y))}
  if(pages.length>1)pages.forEach((p,i)=>{x=p.getContext('2d');face(18);x.fillStyle='#51677d';x.textAlign='center';x.fillText(`${i+1} / ${pages.length}`,W/2,H-28)});
- // The PDF itself: one page object, one picture and one drawing command per page.
+ return sfPagesPdf(pages,password);
+}
+
+// Pages drawn on a canvas (A4 landscape) as one PDF file: one page object, one picture and one drawing command per page.
+async function sfPagesPdf(pages,password=''){
  const parts=[],marks=[],enc=new TextEncoder();let len=0;const put=v=>{const b=typeof v==='string'?enc.encode(v):v;parts.push(b);len+=b.length},obj=(n,...v)=>{marks[n]=len;put(`${n} 0 obj\n`);v.forEach(put);put('\nendobj\n')};
  const lock=password?sfPdfLock(password):null,sealed=async(n,data)=>lock?lock.stream(n,data):data;
  put('%PDF-1.6\n');obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,`<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_,i)=>`${3+i*3} 0 R`).join(' ')}]>>`);
  for(const [i,p] of pages.entries()){const n=3+i*3,jpg=await sealed(n+1,Uint8Array.from(atob(p.toDataURL('image/jpeg',.93).split(',')[1]),c=>c.charCodeAt(0))),draw=await sealed(n+2,enc.encode('q 841.89 0 0 595.28 0 0 cm /P Do Q'));
   obj(n,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 841.89 595.28]/Resources<</XObject<</P ${n+1} 0 R>>>>/Contents ${n+2} 0 R>>`);
-  obj(n+1,`<</Type/XObject/Subtype/Image/Width ${W}/Height ${H}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>\nstream\n`,jpg,'\nendstream');
+  obj(n+1,`<</Type/XObject/Subtype/Image/Width ${p.width}/Height ${p.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>\nstream\n`,jpg,'\nendstream');
   obj(n+2,`<</Length ${draw.length}>>\nstream\n`,draw,'\nendstream')}
  if(lock)obj(3+pages.length*3,lock.dict);
  const start=len;put(`xref\n0 ${marks.length}\n0000000000 65535 f \n${marks.slice(1).map(m=>String(m).padStart(10,'0')+' 00000 n \n').join('')}trailer\n<</Size ${marks.length}/Root 1 0 R${lock?`/Encrypt ${marks.length-1} 0 R/ID[<${lock.id}><${lock.id}>]`:''}>>\nstartxref\n${start}\n%%EOF`);
