@@ -30,6 +30,7 @@ const SF_HR_ERRORS={
  EMPLOYEE_APPROVED:['The salary of this employee is already approved for this month.','راتب هذا الموظف معتمد بالفعل لهذا الشهر.'],
  EMPLOYEE_UNKNOWN:['This employee is no longer on the staff list. Refresh the page.','هذا الموظف لم يعد في القائمة. حدّث الصفحة.'],
  NUMBER_MISSING:['The number of the files is not set. Ask the administrator.','لم يُضبط رقم حماية الملفات. تواصل مع المدير.'],
+ PASSWORD_CHANGE:['Replace the password the company gave you, then download the files.','غيّر كلمة المرور التي استلمتها من الشركة، ثم نزّل الملفات.'],
  MONTH_OPEN:['This month is not approved yet.','لم يُعتمد كشف هذا الشهر بعد.'],
  ACCESS_DENIED:['This page is not open to this account.','هذه الصفحة غير متاحة لهذا الحساب.']};
 function sfHrError(error){const text=String(error?.message||error||''),code=Object.keys(SF_HR_ERRORS).find(k=>text.includes(k));return sfHrT(...(SF_HR_ERRORS[code]||['Not saved. Check the connection, then try again.','لم يتم الحفظ. تحقق من الاتصال ثم أعد المحاولة.']))}
@@ -86,17 +87,30 @@ function sfHrRender(){
  if(!d){panel.innerHTML=sfHr.failed?`<div class="ph-none" role="alert"><h2>${e(T('The page could not be loaded','تعذر تحميل الصفحة'))}</h2><p>${e(T('Check the connection, then try again.','تحقق من الاتصال ثم أعد المحاولة.'))}</p><button type="button" class="ph-btn" data-hr-retry>${e(T('Try again','إعادة المحاولة'))}</button></div>`:`<p class="ph-msg" role="status">${e(T('Loading…','جارٍ التحميل…'))}</p>`;return}
  const lost=sfHr.failed?sfHrMsg('bad',T('The page could not be refreshed. Check the connection.','تعذر تحديث الصفحة. تحقق من الاتصال.')):'';
  const months=d.months||[],pick=lost+months.length>1?`<label class="ph-month">${e(T('Month','الشهر'))}<select data-hr-month>${months.map(m=>`<option value="${e(m.month)}"${m.month===d.month?' selected':''}>${e(sfHrMonthName(m.month)+(m.closed?T(' (approved)',' (معتمد)'):''))}</option>`).join('')}</select></label>`:'';
+ const done=sfHr.changed&&!d.password_change?sfHrMsg('ok',T('Password changed. Use the new one next time you sign in.','تم تغيير كلمة المرور. استخدم الجديدة عند تسجيل الدخول القادم.')):'';
+ if(d.closed&&d.password_change)return sfHrLocked(panel,pick,d);
  if(d.closed){
   const files=[['pdf-pay','Payroll','كشف الرواتب','PDF'],['xl-pay','Payroll','كشف الرواتب','Excel'],['pdf-att','Attendance','الحضور','PDF']];
-  panel.innerHTML=pick+sfHrSteps(d)+sfHrMsg('ok',T('The administrator approved the timesheet and the payroll. Each file asks for a number when it is opened.','اعتمد المدير التايم شيت والرواتب. كل ملف محمي برقم سري يُطلب عند فتحه.'))
+  panel.innerHTML=pick+sfHrSteps(d)+done+sfHrMsg('ok',T('The administrator approved the timesheet and the payroll. Each file asks for a number when it is opened.','اعتمد المدير التايم شيت والرواتب. كل ملف محمي برقم سري يُطلب عند فتحه.'))
    +`<ul class="ph-box ph-dl">${files.map(([k,en,ar,f])=>`<li><span>${e(T(en,ar))} <b>${f}</b></span><button type="button" class="ph-btn small" data-hr-file="${k}" aria-label="${e(T('Download','تنزيل')+' '+T(en,ar)+' '+f)}">${e(T('Download','تنزيل'))}</button></li>`).join('')}</ul>`;
   return;
  }
  const people=sfSortPayrollRows(d.people.map(p=>({...p,engineerId:'attendance_'+p.user_id,employeeNo:p.employee_no})));
  const rows=people.map(p=>{const open=sfHr.open===p.user_id;return `<tr class="${open?'ph-open':''}"><td class="who"><b><bdi>${e(p.name)}</bdi></b><small>${e([p.employeeNo,p.profession].filter(Boolean).join(sfUiLanguage==='ar'?'، ':', '))}</small></td><td class="n" data-l="${e(T('Total','إجمالي الخصم'))}"><bdi>${payrollMoney(sfHrSum(p.lines))}</bdi></td><td class="mid" data-l="${e(T('Reason','السبب'))}">${sfHrReasons(p.lines)||e(T('None','لا يوجد'))}</td><td class="wide"><button type="button" class="ph-btn small" data-hr-open="${e(p.user_id)}" aria-expanded="${open}">${e(open?T('Close','إغلاق'):p.lines.length?T('Edit deductions','تعديل الخصومات'):T('Add deduction','إضافة خصم'))}</button></td></tr>${open?`<tr class="ph-edit"><td colspan="4">${sfHrEditor(p.user_id,p.lines)}</td></tr>`:''}`}).join('');
- panel.innerHTML=pick+sfHrSteps(d)+(d.finished_at?sfHrMsg('ok',T('The administrator knows that the deductions are complete. You can still change them until the approval.','أُبلغ المدير بانتهاء الخصومات. يمكنك التعديل حتى يعتمد الكشف.')):sfHrMsg('wait',T('Write the deductions, if any, then tell the administrator that you have finished. The payroll and attendance files appear here after the approval.','سجّل الخصومات إن وجدت، ثم أبلغ المدير بانتهائك. تظهر ملفات الرواتب والحضور هنا بعد اعتماده.')))
+ // Said early, so that the files do not wait for it after the approval.
+ const early=d.password_change?`<div class="ph-msg ph-early" role="status"><span>${e(T('The files hold every salary. Replace the password the company gave you before you download them.','ملفات الشهر فيها رواتب كل الموظفين. غيّر كلمة المرور التي استلمتها من الشركة قبل تنزيلها.'))}</span><button type="button" class="ph-btn small" data-hr-account>${e(T('Change password','تغيير كلمة المرور'))}</button></div>`:'';
+ panel.innerHTML=pick+sfHrSteps(d)+done+early+(d.finished_at?sfHrMsg('ok',T('The administrator knows that the deductions are complete. You can still change them until the approval.','أُبلغ المدير بانتهاء الخصومات. يمكنك التعديل حتى يعتمد الكشف.')):sfHrMsg('wait',T('Write the deductions, if any, then tell the administrator that you have finished. The payroll and attendance files appear here after the approval.','سجّل الخصومات إن وجدت، ثم أبلغ المدير بانتهائك. تظهر ملفات الرواتب والحضور هنا بعد اعتماده.')))
   +`<div class="ph-box"><table class="ph-t cards"><thead><tr><th>${e(T('Employee','الموظف'))}</th><th class="n">${e(T('Total','إجمالي الخصم'))}</th><th>${e(T('Reason','السبب'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
   +(d.finished_at?'':`<div class="ph-act"><button type="button" class="ph-btn go" data-hr-finish>${e(T('I have finished the deductions','انتهيت من الخصومات'))}</button></div>`);
+}
+// The files are ready but the account still has the office password: the database sends nothing until it is replaced
+// (PASSWORD_CHANGE). The form is the one of the payslip page.
+function sfHrLocked(panel,pick,d){
+ const T=sfHrT,e=escHtml,mark=sfUiLanguage+':'+d.month;
+ if(!sfHr.failed&&panel.querySelector('[data-ps-lock]')?.dataset.psLock===mark)return; // keep what is being typed
+ sfPayslipStyles();
+ panel.innerHTML=pick+sfHrSteps(d)+`<div class="ps-lock" data-ps-lock="${e(mark)}"><h3>${e(T('Change your password first','غيّر كلمة المرور أولًا'))}</h3><p>${e(T(`The files of ${sfHrMonthName(d.month)} are ready. They hold every salary, so first replace the password the company gave you.`,`ملفات ${sfHrMonthName(d.month)} جاهزة، وفيها رواتب كل الموظفين. غيّر كلمة المرور التي استلمتها من الشركة لتنزيلها.`))}</p><div data-ps-password></div><p class="ps-hint">${e(T('Forgot the current password? Ask the administration for a new one, then change it here.','نسيت كلمة المرور الحالية؟ اطلب من الإدارة كلمة جديدة، ثم غيّرها من هنا.'))}</p></div>`;
+ void sfPayslipForm(panel);
 }
 // The reasons of one person's lines; the amounts beside them when there is more than one.
 function sfHrReasons(lines){return (lines||[]).map(l=>escHtml(sfHrReason(l))+(lines.length>1?`: <bdi>${payrollMoney(l.amount)}</bdi>`:'')).join('<br>')}
@@ -119,6 +133,7 @@ async function sfHrFile(kind,button){
   else sfSaveFile(await sfAttendancePdf(data,data.number),sfPayrollFileName('حضور',data.month,'pdf'));
  }catch(error){
   console.warn('Payroll file',error?.message);const known=Object.keys(SF_HR_ERRORS).some(k=>String(error?.message||'').includes(k));
+  if(/PASSWORD_CHANGE/.test(error?.message||''))void sfHrLoad(sfHr.data?.month); // the office reset it meanwhile: show the form
   sfNotice(known?sfHrError(error):sfHrT('The file could not be prepared. Check the connection, then try again.','تعذر تجهيز الملف. تحقق من الاتصال ثم أعد المحاولة.'));
  }finally{button.disabled=false;button.textContent=label}
 }
@@ -209,7 +224,7 @@ showTab=function(name,button){
  sfUnifiedRoute='payrollhr';sfUnifiedDesired='payrollhr';document.body.dataset.module='payrollhr';
  document.querySelectorAll('.side-nav-btn[data-module]').forEach(el=>el.classList.toggle('active',el.dataset.module==='payrollhr'));
  document.querySelectorAll('.tab-btn').forEach(el=>el.classList.remove('active'));
- sfHr.open='';sfHrRender();void sfHrLoad(sfHr.data?.month);
+ sfHr.open='';sfHr.changed=false;sfHrRender();void sfHrLoad(sfHr.data?.month);
  history.replaceState(null,'','#payrollhr');localStorage.setItem('sfLastModule','payrollhr');
  closeSidebar();window.scrollTo({top:0,behavior:'smooth'});sfUnifiedApplyAccess();
 };
@@ -222,10 +237,14 @@ document.addEventListener('click',event=>{
  if(d.hrOpen){sfHr.open=sfHr.open===d.hrOpen?'':d.hrOpen;sfHrRender();document.querySelector(sfHr.open?'.ph-form input[name="amount"]':`[data-hr-open="${d.hrOpen}"]`)?.focus();return}
  if(d.hrFile)return void sfHrFile(d.hrFile,b);
  if('hrFinish' in d)return void sfHrFinish(b);
+ if('hrAccount' in d)return void window.sfOpenMyAccount?.();
+ if('psFormRetry' in d)return void sfPayslipForm(document.getElementById('sf-payrollhr-panel'));
  if('hrRetry' in d){sfHr.failed=false;sfHrRender();void sfHrLoad()}
 });
-// Coming back to the tab: the month may have been approved meanwhile. Not while a deduction is being written.
-window.addEventListener('focus',()=>{if(sfUnifiedRoute==='payrollhr'&&sfHr.data&&!sfHr.data.closed&&!sfHr.open)void sfHrLoad(sfHr.data.month)});
+// The password was changed here or in "My account": ask again and open the files.
+document.addEventListener('sf-password-changed',()=>{if(sfUnifiedRoute!=='payrollhr'||!sfHr.data?.password_change)return;sfHr.changed=true;void sfHrLoad(sfHr.data.month)});
+// Coming back to the tab: the month may have been approved, or the password changed, meanwhile. Not while a deduction is being written.
+window.addEventListener('focus',()=>{if(sfUnifiedRoute==='payrollhr'&&sfHr.data&&(!sfHr.data.closed||sfHr.data.password_change)&&!sfHr.open)void sfHrLoad(sfHr.data.month)});
 document.addEventListener('submit',event=>{const form=event.target.closest?.('.ph-form');if(!form)return;event.preventDefault();void sfHrAdd(form)});
 document.addEventListener('change',event=>{
  if(event.target?.matches?.('#sf-payrollhr-panel [data-hr-month]')){sfHr.open='';void sfHrLoad(event.target.value);return}

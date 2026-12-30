@@ -48,3 +48,4 @@
 #tab-payroll .payroll-table td .ph-reasons{white-space:normal;line-height:1.6}
 #tab-payroll .pay-hr{margin-top:18px;border-top:1px solid #d5deea;padding-top:14px}#tab-payroll .pay-hr h4{margin:0 0 6px;font-size:14px;color:var(--sf-navy)}
 #tab-payroll .pay-hr .ph-form label{display:flex}#tab-payroll .pay-hr .ph-form input,#tab-payroll .pay-hr .ph-form select{margin-top:0;font-size:14px}
+.ph-early{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}.ph-early span{flex:1 1 260px}
