@@ -4,6 +4,8 @@
 // payroll (PDF, Excel) and the attendance (PDF). HR's files ask for a number when they are opened; the number comes from
 // the database with the files and is never shown on the page. HR's page is open to the person who has the permission
 // (sf_my_access().payroll_hr); the second half of this file is the administrator's side, on the payroll page.
+// HR opens any month from December 2026 to the next one. The deductions of a month can be changed until its day 30, and
+// "I have finished" appears from day 20 (supabase/2026-12-31-payroll-hr-days.sql applies the same days).
 const SF_HR_FIRST_MONTH='2027-01';
 let sfHrCallNo=0;
 const sfHrEmpty=()=>({data:null,seq:sfHrCallNo,failed:false,open:''});
@@ -14,8 +16,9 @@ const sfHrT=(en,ar)=>sfUiLanguage==='ar'?ar:en;
 const sfHrRound=v=>Math.round((v+Number.EPSILON)*100)/100;
 const sfHrSum=lines=>sfHrRound((lines||[]).reduce((s,l)=>s+sfNum(l.amount),0));
 const sfHrMonthName=ym=>new Date(ym+'-15T12:00:00').toLocaleDateString(sfUiLanguage==='ar'?'ar-SA-u-ca-gregory-nu-latn':'en-GB',{month:'long',year:'numeric'});
-// The day the payslips of a month come out: the first of the next one.
-function sfHrPayslipDay(ym){const [y,m]=ym.split('-').map(Number);return m===12?`01/01/${y+1}`:`01/${String(m+1).padStart(2,'0')}/${y}`}
+const sfHrDay=d=>String(d||'').slice(0,10).split('-').reverse().join('/');
+// When the employees see the payslip of a month: its day 30 (sfPayslipOutDay), or at once when that day has come.
+function sfHrPayslipOut(ym){const day=sfPayslipOutDay(ym);return sfRiyadhToday()<day?sfHrDay(day):''}
 const sfHrReason=l=>l.kind==='insurance'?sfHrT('Insurance','تأمينات'):String(l.reason||'');
 function sfHrCount(n){return sfUiLanguage!=='ar'?`${n} deduction${n===1?'':'s'}`:n===1?'خصم واحد':n===2?'خصمان':n<=10?`${n} خصومات`:`${n} خصمًا`}
 function sfHrSummary(){
@@ -24,6 +27,8 @@ function sfHrSummary(){
 }
 const SF_HR_ERRORS={
  MONTH_APPROVED:['The payroll of this month is approved, so its deductions can no longer change.','اعتُمد كشف هذا الشهر، ولا يمكن تغيير خصوماته.'],
+ MONTH_LOCKED:['The time for the deductions of this month is over. Ask the administrator for a change.','انتهى موعد تعديل خصومات هذا الشهر. للتعديل تواصل مع المدير.'],
+ FINISH_EARLY:['It is too early to say that the deductions of this month are complete.','لم يحن موعد إبلاغ المدير بانتهاء خصومات هذا الشهر بعد.'],
  MONTH_BUSY:['The administrator is approving this month now. Try again in a while.','المدير يعتمد كشف هذا الشهر الآن. أعد المحاولة بعد قليل.'],
  INVALID_AMOUNT:['Write an amount above zero.','اكتب مبلغًا أكبر من صفر.'],
  REASON_REQUIRED:['Write the reason. The employee sees it on the payslip.','اكتب سبب الخصم. يظهر السبب للموظف في كشف راتبه.'],
@@ -52,17 +57,18 @@ async function sfHrAdd(form){
  if(kind!=='insurance'&&reason.length<3)return fail(sfHrT(...SF_HR_ERRORS.REASON_REQUIRED),'reason');
  const button=form.querySelector('button');button.disabled=true;
  try{await sfHrRpc('sf_payroll_deduction_add',{p_month:sfHr.data.month,p_user:form.dataset.hrUser,p_amount:amount,p_kind:kind,p_reason:reason})}
- catch(error){button.disabled=false;if(/MONTH_APPROVED/.test(error?.message||'')){await sfHrAfterClosed();return}return fail(sfHrError(error))}
+ catch(error){button.disabled=false;if(sfHrShut(error)){await sfHrAfterClosed(error);return}return fail(sfHrError(error))}
  sfHrChanged();document.querySelector('.ph-form input[name="amount"]')?.focus();
 }
 async function sfHrRemove(id,button){
  button.disabled=true;
  try{await sfHrRpc('sf_payroll_deduction_remove',{p_id:id})}
- catch(error){button.disabled=false;if(/MONTH_APPROVED/.test(error?.message||'')){await sfHrAfterClosed();return}sfNotice(sfHrError(error));return}
+ catch(error){button.disabled=false;if(sfHrShut(error)){await sfHrAfterClosed(error);return}sfNotice(sfHrError(error));return}
  sfHrChanged();
 }
-// The month was approved while this page was open: show its new state and say why nothing was saved.
-async function sfHrAfterClosed(){sfNotice(sfHrT(...SF_HR_ERRORS.MONTH_APPROVED));await sfHrLoad(sfHr.data?.month)}
+// The month was approved, or its day 30 came, while this page was open: show its new state and say why nothing was saved.
+const sfHrShut=error=>/MONTH_(APPROVED|LOCKED)/.test(error?.message||'');
+async function sfHrAfterClosed(error){sfNotice(sfHrError(error));sfHr.open='';await sfHrLoad(sfHr.data?.month)}
 function sfHrChanged(){if(sfUnifiedRoute==='payrollhr')return sfHrRender();if(sfCurrentPayroll&&sfPayrollHrRound(sfCurrentPayroll)&&sfCurrentPayroll.status!=='approved')payrollRenderRows()}
 
 // ── HR's page ──
@@ -74,11 +80,10 @@ async function sfHrLoad(month=null){
  if(sfHr===mine)sfHrRender();
 }
 const SF_HR_STEPS=[['HR deductions','خصومات الموارد البشرية'],['Administrator approval','اعتماد المدير'],['Files ready','الملفات جاهزة']];
-function sfHrSteps(d){const at=d.closed?3:d.finished_at?1:0;return `<ol class="ph-steps">${SF_HR_STEPS.map((t,i)=>`<li class="${i<at?'done':i===at?'now':''}"${i===at?' aria-current="step"':''}>${escHtml(sfHrT(...t))}</li>`).join('')}</ol>`}
+function sfHrSteps(d){const at=d.closed?3:d.finished_at||d.locked?1:0;return `<ol class="ph-steps">${SF_HR_STEPS.map((t,i)=>`<li class="${i<at?'done':i===at?'now':''}"${i===at?' aria-current="step"':''}>${escHtml(sfHrT(...t))}</li>`).join('')}</ol>`}
 const sfHrMsg=(kind,text)=>`<p class="ph-msg ${kind}" role="status">${escHtml(text)}</p>`;
 function sfHrTitle(){
- const closed=!!sfHr.data?.closed;
- document.getElementById('app-page-title').textContent=closed?sfHrT('Payroll files','ملفات الشهر'):sfHrT('Payroll deductions','خصومات الشهر');
+ document.getElementById('app-page-title').textContent=sfHr.data?.files?sfHrT('Payroll files','ملفات الشهر'):sfHrT('Payroll deductions','خصومات الشهر');
  document.getElementById('app-page-subtitle').textContent=sfHr.data?sfHrMonthName(sfHr.data.month):'';
 }
 function sfHrRender(){
@@ -86,22 +91,39 @@ function sfHrRender(){
  const d=sfHr.data,T=sfHrT,e=escHtml;sfHrTitle();
  if(!d){panel.innerHTML=sfHr.failed?`<div class="ph-none" role="alert"><h2>${e(T('The page could not be loaded','تعذر تحميل الصفحة'))}</h2><p>${e(T('Check the connection, then try again.','تحقق من الاتصال ثم أعد المحاولة.'))}</p><button type="button" class="ph-btn" data-hr-retry>${e(T('Try again','إعادة المحاولة'))}</button></div>`:`<p class="ph-msg" role="status">${e(T('Loading…','جارٍ التحميل…'))}</p>`;return}
  const lost=sfHr.failed?sfHrMsg('bad',T('The page could not be refreshed. Check the connection.','تعذر تحديث الصفحة. تحقق من الاتصال.')):'';
- const months=d.months||[],pick=lost+months.length>1?`<label class="ph-month">${e(T('Month','الشهر'))}<select data-hr-month>${months.map(m=>`<option value="${e(m.month)}"${m.month===d.month?' selected':''}>${e(sfHrMonthName(m.month)+(m.closed?T(' (approved)',' (معتمد)'):''))}</option>`).join('')}</select></label>`:'';
+ const months=d.months||[],pick=lost+(months.length>1?`<label class="ph-month">${e(T('Month','الشهر'))}<select data-hr-month>${months.map(m=>`<option value="${e(m.month)}"${m.month===d.month?' selected':''}>${e(sfHrMonthName(m.month)+(m.closed?T(' (approved)',' (معتمد)'):m.locked?T(' (locked)',' (مقفل)'):''))}</option>`).join('')}</select></label>`:'');
  const done=sfHr.changed&&!d.password_change?sfHrMsg('ok',T('Password changed. Use the new one next time you sign in.','تم تغيير كلمة المرور. استخدم الجديدة عند تسجيل الدخول القادم.')):'';
+ if(d.closed&&!d.files){ // approved before HR had a part in the round
+  panel.innerHTML=pick+sfHrMsg('ok',T('This month is approved. Its deductions are for viewing only.','هذا الشهر معتمد. خصوماته للعرض فقط.'))+sfHrReadOnly(d);return;
+ }
  if(d.closed&&d.password_change)return sfHrLocked(panel,pick,d);
  if(d.closed){
   const files=[['pdf-pay','Payroll','كشف الرواتب','PDF'],['xl-pay','Payroll','كشف الرواتب','Excel'],['pdf-att','Attendance','الحضور','PDF']];
   panel.innerHTML=pick+sfHrSteps(d)+done+sfHrMsg('ok',T('The administrator approved the timesheet and the payroll. Each file asks for a number when it is opened.','اعتمد المدير التايم شيت والرواتب. كل ملف محمي برقم سري يُطلب عند فتحه.'))
-   +`<ul class="ph-box ph-dl">${files.map(([k,en,ar,f])=>`<li><span>${e(T(en,ar))} <b>${f}</b></span><button type="button" class="ph-btn small" data-hr-file="${k}" aria-label="${e(T('Download','تنزيل')+' '+T(en,ar)+' '+f)}">${e(T('Download','تنزيل'))}</button></li>`).join('')}</ul>`;
+   +`<ul class="ph-box ph-dl">${files.map(([k,en,ar,f])=>`<li><span>${e(T(en,ar))} <b>${f}</b></span><button type="button" class="ph-btn small" data-hr-file="${k}" aria-label="${e(T('Download','تنزيل')+' '+T(en,ar)+' '+f)}">${e(T('Download','تنزيل'))}</button></li>`).join('')}</ul>`+sfHrReadOnly(d);
   return;
  }
- const people=sfSortPayrollRows(d.people.map(p=>({...p,engineerId:'attendance_'+p.user_id,employeeNo:p.employee_no})));
- const rows=people.map(p=>{const open=sfHr.open===p.user_id;return `<tr class="${open?'ph-open':''}"><td class="who"><b><bdi>${e(p.name)}</bdi></b><small>${e([p.employeeNo,p.profession].filter(Boolean).join(sfUiLanguage==='ar'?'، ':', '))}</small></td><td class="n" data-l="${e(T('Total','إجمالي الخصم'))}"><bdi>${payrollMoney(sfHrSum(p.lines))}</bdi></td><td class="mid" data-l="${e(T('Reason','السبب'))}">${sfHrReasons(p.lines)||e(T('None','لا يوجد'))}</td><td class="wide"><button type="button" class="ph-btn small" data-hr-open="${e(p.user_id)}" aria-expanded="${open}">${e(open?T('Close','إغلاق'):p.lines.length?T('Edit deductions','تعديل الخصومات'):T('Add deduction','إضافة خصم'))}</button></td></tr>${open?`<tr class="ph-edit"><td colspan="4">${sfHrEditor(p.user_id,p.lines)}</td></tr>`:''}`}).join('');
+ const lockDay=sfHrDay(d.lock_day),finishDay=sfHrDay(d.finish_day);
+ const rows=sfHrPeople(d.people).map(p=>{const open=sfHr.open===p.user_id;return `<tr class="${open?'ph-open':''}">${sfHrWho(p)}<td class="n" data-l="${e(T('Total','إجمالي الخصم'))}"><bdi>${payrollMoney(sfHrSum(p.lines))}</bdi></td><td class="mid" data-l="${e(T('Reason','السبب'))}">${sfHrReasons(p.lines)||e(T('None','لا يوجد'))}</td><td class="wide"><button type="button" class="ph-btn small" data-hr-open="${e(p.user_id)}" aria-expanded="${open}">${e(open?T('Close','إغلاق'):p.lines.length?T('Edit deductions','تعديل الخصومات'):T('Add deduction','إضافة خصم'))}</button></td></tr>${open?`<tr class="ph-edit"><td colspan="4">${sfHrEditor(p.user_id,p.lines)}</td></tr>`:''}`}).join('');
  // Said early, so that the files do not wait for it after the approval.
  const early=d.password_change?`<div class="ph-msg ph-early" role="status"><span>${e(T('The files hold every salary. Replace the password the company gave you before you download them.','ملفات الشهر فيها رواتب كل الموظفين. غيّر كلمة المرور التي استلمتها من الشركة قبل تنزيلها.'))}</span><button type="button" class="ph-btn small" data-hr-account>${e(T('Change password','تغيير كلمة المرور'))}</button></div>`:'';
- panel.innerHTML=pick+sfHrSteps(d)+done+early+(d.finished_at?sfHrMsg('ok',T('The administrator knows that the deductions are complete. You can still change them until the approval.','أُبلغ المدير بانتهاء الخصومات. يمكنك التعديل حتى يعتمد الكشف.')):sfHrMsg('wait',T('Write the deductions, if any, then tell the administrator that you have finished. The payroll and attendance files appear here after the approval.','سجّل الخصومات إن وجدت، ثم أبلغ المدير بانتهائك. تظهر ملفات الرواتب والحضور هنا بعد اعتماده.')))
+ if(d.locked){ // its day 30 has come: nothing changes until the approval
+  panel.innerHTML=pick+sfHrSteps(d)+done+early+sfHrMsg('wait',T(`The deductions of this month were locked on ${lockDay}. For a change, ask the administrator. The payroll and attendance files appear here after the approval.`,`أُقفل تعديل خصومات هذا الشهر يوم ${lockDay}. للتعديل تواصل مع المدير. تظهر ملفات الرواتب والحضور هنا بعد اعتماده.`))+sfHrReadOnly(d);return;
+ }
+ const say=d.finished_at?['ok',T(`The administrator knows that the deductions are complete. You can still change them until the approval, and before ${lockDay}.`,`أُبلغ المدير بانتهاء الخصومات. يمكنك التعديل ما لم يُعتمد الكشف، وقبل يوم ${lockDay}.`)]
+  :d.can_finish?['wait',T(`Write the deductions, if any, then tell the administrator that you have finished. They are locked on ${lockDay}. The payroll and attendance files appear here after the approval.`,`سجّل الخصومات إن وجدت، ثم أبلغ المدير بانتهائك. يُقفل التعديل يوم ${lockDay}. تظهر ملفات الرواتب والحضور هنا بعد اعتماد المدير.`)]
+  :['wait',T(`Write the deductions, if any. They are locked on ${lockDay}. The button “I have finished the deductions” appears on ${finishDay}.`,`سجّل الخصومات إن وجدت. يُقفل التعديل يوم ${lockDay}. يظهر زر «انتهيت من الخصومات» يوم ${finishDay}.`)];
+ panel.innerHTML=pick+sfHrSteps(d)+done+early+sfHrMsg(...say)
   +`<div class="ph-box"><table class="ph-t cards"><thead><tr><th>${e(T('Employee','الموظف'))}</th><th class="n">${e(T('Total','إجمالي الخصم'))}</th><th>${e(T('Reason','السبب'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
-  +(d.finished_at?'':`<div class="ph-act"><button type="button" class="ph-btn go" data-hr-finish>${e(T('I have finished the deductions','انتهيت من الخصومات'))}</button></div>`);
+  +(d.finished_at||!d.can_finish?'':`<div class="ph-act"><button type="button" class="ph-btn go" data-hr-finish>${e(T('I have finished the deductions','انتهيت من الخصومات'))}</button></div>`);
+}
+const sfHrPeople=people=>sfSortPayrollRows(people.map(p=>({...p,engineerId:'attendance_'+p.user_id,employeeNo:p.employee_no})));
+const sfHrWho=p=>`<td class="who"><b><bdi>${escHtml(p.name)}</bdi></b><small>${escHtml([p.employeeNo,p.profession].filter(Boolean).join(sfUiLanguage==='ar'?'، ':', '))}</small></td>`;
+// A month that can no longer be changed: only the people who have a deduction, without buttons.
+function sfHrReadOnly(d){
+ const T=sfHrT,e=escHtml,people=sfHrPeople(d.people.filter(p=>p.lines.length));
+ if(!people.length)return `<p class="ph-msg ph-view">${e(T('No deductions in this month.','لا توجد خصومات في هذا الشهر.'))}</p>`;
+ return `<div class="ph-box ph-view"><table class="ph-t cards"><caption>${e(T('Deductions','الخصومات')+': '+sfHrSummary())}</caption><thead><tr><th>${e(T('Employee','الموظف'))}</th><th class="n">${e(T('Total','إجمالي الخصم'))}</th><th>${e(T('Reason','السبب'))}</th></tr></thead><tbody>${people.map(p=>`<tr>${sfHrWho(p)}<td class="n" data-l="${e(T('Total','إجمالي الخصم'))}"><bdi>${payrollMoney(sfHrSum(p.lines))}</bdi></td><td class="mid" data-l="${e(T('Reason','السبب'))}">${sfHrReasons(p.lines)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 // The files are ready but the account still has the office password: the database sends nothing until it is replaced
 // (PASSWORD_CHANGE). The form is the one of the payslip page.
@@ -109,7 +131,7 @@ function sfHrLocked(panel,pick,d){
  const T=sfHrT,e=escHtml,mark=sfUiLanguage+':'+d.month;
  if(!sfHr.failed&&panel.querySelector('[data-ps-lock]')?.dataset.psLock===mark)return; // keep what is being typed
  sfPayslipStyles();
- panel.innerHTML=pick+sfHrSteps(d)+`<div class="ps-lock" data-ps-lock="${e(mark)}"><h3>${e(T('Change your password first','غيّر كلمة المرور أولًا'))}</h3><p>${e(T(`The files of ${sfHrMonthName(d.month)} are ready. They hold every salary, so first replace the password the company gave you.`,`ملفات ${sfHrMonthName(d.month)} جاهزة، وفيها رواتب كل الموظفين. غيّر كلمة المرور التي استلمتها من الشركة لتنزيلها.`))}</p><div data-ps-password></div><p class="ps-hint">${e(T('Forgot the current password? Ask the administration for a new one, then change it here.','نسيت كلمة المرور الحالية؟ اطلب من الإدارة كلمة جديدة، ثم غيّرها من هنا.'))}</p></div>`;
+ panel.innerHTML=pick+sfHrSteps(d)+`<div class="ps-lock" data-ps-lock="${e(mark)}"><h3>${e(T('Change your password first','غيّر كلمة المرور أولًا'))}</h3><p>${e(T(`The files of ${sfHrMonthName(d.month)} are ready. They hold every salary, so first replace the password the company gave you.`,`ملفات ${sfHrMonthName(d.month)} جاهزة، وفيها رواتب كل الموظفين. غيّر كلمة المرور التي استلمتها من الشركة لتنزيلها.`))}</p><div data-ps-password></div><p class="ps-hint">${e(T('Forgot the current password? Ask the administration for a new one, then change it here.','نسيت كلمة المرور الحالية؟ اطلب من الإدارة كلمة جديدة، ثم غيّرها من هنا.'))}</p></div>`+sfHrReadOnly(d);
  void sfPayslipForm(panel);
 }
 // The reasons of one person's lines; the amounts beside them when there is more than one.
@@ -118,7 +140,7 @@ async function sfHrFinish(button){
  if(!(await sfConfirm({title:sfHrT('Tell the administrator that the deductions are complete?','إبلاغ المدير بانتهاء الخصومات؟'),message:sfHrSummary()+'.',ok:sfHrT('Tell the administrator','إبلاغ المدير')})))return;
  button.disabled=true;
  try{await sfHrRpc('sf_payroll_hr_finish',{p_month:sfHr.data.month});sfHr.open='';sfHrRender()}
- catch(error){button.disabled=false;if(/MONTH_APPROVED/.test(error?.message||''))return void await sfHrAfterClosed();sfNotice(sfHrError(error))}
+ catch(error){button.disabled=false;if(sfHrShut(error))return void await sfHrAfterClosed(error);sfNotice(sfHrError(error))}
 }
 // The locked Excel is packed with the spreadsheet library, loaded when it is first needed.
 function sfHrExcelTool(){return window.XLSX?Promise.resolve():new Promise((ok,fail)=>{const s=document.createElement('script');s.src='xlsx-0.20.3.full.min.js';s.onload=()=>ok();s.onerror=()=>fail(Error('xlsx'));document.head.appendChild(s)})}
@@ -168,8 +190,9 @@ function sfPayrollHrStop(sheet){
 }
 const sfPayrollHrQuestion=sheet=>sfHrT(`Approve the timesheet and payroll of ${sfHrMonthName(sheet.month)}?`,`اعتماد تايم شيت ورواتب ${sfHrMonthName(sheet.month)}؟`);
 function sfPayrollHrConsequence(sheet){
- return (sfHr.data?.finished_at?'':sfHrT('HR has not confirmed that the deductions are complete, and none can be added after the approval. ','الموارد البشرية لم تؤكد انتهاء الخصومات، ولن تُضاف خصومات بعد الاعتماد. '))
-  +sfHrT(`HR can then download the payroll and attendance files, and each employee sees the payslip on ${sfHrPayslipDay(sheet.month)}.`,`بعد الاعتماد يستطيع مسؤول الموارد البشرية تنزيل ملفات الرواتب والحضور، ويظهر لكل موظف كشف راتبه يوم ${sfHrPayslipDay(sheet.month)}.`);
+ const out=sfHrPayslipOut(sheet.month);
+ return (sfHr.data?.finished_at||sfHr.data?.locked?'':sfHrT('HR has not confirmed that the deductions are complete, and none can be added after the approval. ','الموارد البشرية لم تؤكد انتهاء الخصومات، ولن تُضاف خصومات بعد الاعتماد. '))
+  +sfHrT(`HR can then download the payroll and attendance files, and each employee sees the payslip ${out?`on ${out}`:'at once'}.`,`بعد الاعتماد يستطيع مسؤول الموارد البشرية تنزيل ملفات الرواتب والحضور، ويظهر لكل موظف كشف راتبه ${out?`يوم ${out}`:'فورًا'}.`);
 }
 // Just before the approval is saved: stop new deductions, and make sure that what was reviewed is what is recorded.
 async function sfPayrollHrHold(sheet){
@@ -183,11 +206,12 @@ async function sfPayrollHrHold(sheet){
 async function sfPayrollHrRelease(sheet){try{await sfDb.rpc('sf_payroll_month_hold',{p_month:sheet.month,p_on:false})}catch(error){console.warn('Payroll hold',error?.message)}}
 function sfPayrollHrNote(sheet){
  if(sheet.status==='approved'&&sfPendingKeys().includes('sfPayrollSheets'))return ['bad',sfHrT('The approval is not saved yet. Keep this page open and check the connection.','لم يُحفظ الاعتماد بعد. أبقِ هذه الصفحة مفتوحة وتحقق من الاتصال.')];
- if(sheet.status==='approved')return ['ok',sfHrT(`Approved and locked. HR can download the files, and each employee sees the payslip on ${sfHrPayslipDay(sheet.month)}.`,`الكشف معتمد ومقفل، والملفات متاحة للموارد البشرية. يظهر كشف الراتب لكل موظف يوم ${sfHrPayslipDay(sheet.month)}.`)];
+ if(sheet.status==='approved'){const out=sfHrPayslipOut(sheet.month);return ['ok',sfHrT(`Approved and locked. HR can download the files, and each employee ${out?`sees the payslip on ${out}`:'can see the payslip now'}.`,`الكشف معتمد ومقفل، والملفات متاحة للموارد البشرية. ${out?`يظهر كشف الراتب لكل موظف يوم ${out}`:'كشف الراتب متاح الآن لكل موظف'}.`)]}
  if(sfHr.failed)return ['bad',sfHrT('The HR deductions could not be loaded. Press “Refresh payroll”.','تعذر تحميل خصومات الموارد البشرية. اضغط «تحديث الحساب من الحضور».')];
  if(!sfPayrollHrCurrent(sheet))return ['',sfHrT('Loading the HR deductions…','جارٍ تحميل خصومات الموارد البشرية…')];
  const stop=sfPayrollHrStop(sheet);if(stop)return ['bad',stop];
  if(sfHr.data.finished_at)return ['ok',sfHrT(`HR has finished the deductions: ${sfHrSummary()}.`,`انتهت الموارد البشرية من الخصومات: ${sfHrSummary()}.`)];
+ if(sfHr.data.locked)return ['ok',sfHrT(`HR can no longer change the deductions since ${sfHrDay(sfHr.data.lock_day)}: ${sfHrSummary()}. You still can, until the approval.`,`أُقفلت الخصومات على الموارد البشرية يوم ${sfHrDay(sfHr.data.lock_day)}: ${sfHrSummary()}. يمكنك التعديل حتى الاعتماد.`)];
  if(!sfHr.data.hr?.length)return ['wait',sfHrT(`Nobody has the “Payroll deductions” permission yet. Give it on Users & Permissions. Recorded so far: ${sfHrSummary()}.`,`لم تُمنح صلاحية «خصومات الرواتب» لأحد بعد. فعّلها من «المستخدمون والصلاحيات». المسجل حتى الآن: ${sfHrSummary()}.`)];
  return ['wait',sfHrT(`HR has not confirmed that the deductions are complete. Recorded so far: ${sfHrSummary()}.`,`لم تؤكد الموارد البشرية انتهاء الخصومات بعد. المسجل حتى الآن: ${sfHrSummary()}.`)];
 }
