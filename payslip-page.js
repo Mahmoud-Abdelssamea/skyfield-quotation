@@ -1,7 +1,7 @@
 'use strict';
 // My payslip (كشف الراتب): each employee's own monthly payslip, printable or saved as PDF. The database returns only the
-// caller's row of approved payroll sheets, from the first day of the following month, starting with December 2026
-// (supabase/attendance/39-my-payslips.sql). The amounts come from payrollCalcStandalone, the payroll sheet's own formula.
+// caller's row of approved payroll sheets, from day 30 of the month (the last day of February), starting with December 2026
+// (supabase/2026-12-31-payslip-day-30.sql). The amounts come from payrollCalcStandalone, the payroll sheet's own formula.
 // The form is plain, in both languages, without a logo (asked 30 Dec 2026).
 const sfPayslipEmpty=()=>({checked:false,access:false,loading:false,failed:false,today:'',first:'2026-12',slips:[],month:'',locked:false,ready:[],changed:false});
 let sfPayslip=sfPayslipEmpty(),sfPayslipCall=0;
@@ -15,6 +15,8 @@ const sfPayslipMonth=(ym,lang)=>new Date(ym+'-15T12:00:00').toLocaleDateString(l
 const sfPayslipDate=d=>{const [y,m,x]=String(d||'').slice(0,10).split('-');return x?`${x}/${m}/${y}`:''};
 // The first and last day of a month as 01/12/2026 and 31/12/2026.
 function sfPayslipPeriod(ym){const [y,m]=ym.split('-').map(Number);return [`01/${ym.slice(5)}/${y}`,`${new Date(Date.UTC(y,m,0)).getUTCDate()}/${ym.slice(5)}/${y}`]}
+// The day a month's payslip opens: its day 30, or the last day of February. The database applies the same rule.
+const sfPayslipOutDay=ym=>{const [y,m]=ym.split('-').map(Number);return `${ym}-${Math.min(30,new Date(Date.UTC(y,m,0)).getUTCDate())}`};
 const sfPayslipShift=(ym,n)=>{const [y,m]=ym.split('-').map(Number);return new Date(Date.UTC(y,m-1+n,1)).toISOString().slice(0,7)};
 
 // The lines of one payslip. Payments show the full month; days not earned (absence, unpaid leave) are a deduction,
@@ -113,8 +115,10 @@ function sfPayslipStyles(){
 ${SF_PAYSLIP_CSS}`;
   document.head.appendChild(s);
 }
-// The month whose payslip is due now (the previous month) while its payroll is not approved yet; '' when nothing is due.
-function sfPayslipDue(){const due=sfPayslip.today?sfPayslipShift(sfPayslip.today.slice(0,7),-1):'';return due>=sfPayslip.first&&!sfPayslip.slips.some(s=>s.month===due)?due:''}
+// The newest month whose payslip day has come.
+function sfPayslipNewest(){const t=sfPayslip.today,run=t.slice(0,7);return !t?'':t>=sfPayslipOutDay(run)?run:sfPayslipShift(run,-1)}
+// The month whose payslip is due now while its payroll is not approved yet; '' when nothing is due.
+function sfPayslipDue(){const due=sfPayslipNewest();return due>=sfPayslip.first&&!sfPayslip.slips.some(s=>s.month===due)?due:''}
 function sfPayslipRender(){
   const panel=document.getElementById('sf-payslip-panel');if(!panel||!sfPayslip.access)return;
   sfPayslipStyles();
@@ -126,7 +130,7 @@ function sfPayslipRender(){
   if(!slip){
     // The month a first payslip is expected for: the running month, never before December 2026.
     const running=sfPayslip.today.slice(0,7),next=running>=sfPayslip.first?running:sfPayslip.first;
-    const text=waiting||(sfPayslip.today?T(`The payslip for ${name(next)} appears here on ${sfPayslipDate(sfPayslipShift(next,1)+'-01')}, after payroll is approved.`,`يظهر كشف راتب ${name(next)} هنا يوم ${sfPayslipDate(sfPayslipShift(next,1)+'-01')} بعد اعتماد الرواتب.`):'');
+    const text=waiting||(sfPayslip.today?T(`The payslip for ${name(next)} appears here on ${sfPayslipDate(sfPayslipOutDay(next))}, after payroll is approved.`,`يظهر كشف راتب ${name(next)} هنا يوم ${sfPayslipDate(sfPayslipOutDay(next))} بعد اعتماد الرواتب.`):'');
     panel.innerHTML=`${done}<div class="ps-msg"><h3>${e(T('No payslip yet','لا يوجد كشف راتب بعد'))}</h3><p>${e(text)}</p></div>`;return;
   }
   panel.innerHTML=`${done}${waiting?`<p class="ps-wait" role="status">${e(waiting)}</p>`:''}<div class="ps-bar"><label>${e(T('Month','الشهر'))}<select data-ps-month>${sfPayslip.slips.map(s=>`<option value="${e(s.month)}"${s===slip?' selected':''}>${e(name(s.month))}</option>`).join('')}</select></label>
@@ -182,7 +186,7 @@ const SF_PAYSLIP_SEEN='skyfield:payslip-seen';
 const sfPayslipSeenKey=()=>`${sfCurrentUser?.id||''}:${sfPayslip.slips[0]?.month||''}`;
 function sfPayslipBadge(){
   const b=document.querySelector('.side-nav-btn[data-module="payslip"] .side-nav-count');if(!b)return;
-  const latest=sfPayslip.slips[0]?.month,fresh=sfPayslip.locked?sfPayslip.ready.length>0:!!latest&&!!sfPayslip.today&&latest===sfPayslipShift(sfPayslip.today.slice(0,7),-1)&&Number(sfPayslip.today.slice(8))<=10&&localStorage.getItem(SF_PAYSLIP_SEEN)!==sfPayslipSeenKey();
+  const latest=sfPayslip.slips[0]?.month,fresh=sfPayslip.locked?sfPayslip.ready.length>0:!!latest&&!!sfPayslip.today&&latest===sfPayslipNewest()&&(latest===sfPayslip.today.slice(0,7)||Number(sfPayslip.today.slice(8))<=10)&&localStorage.getItem(SF_PAYSLIP_SEEN)!==sfPayslipSeenKey();
   b.textContent=fresh?'1':'';b.hidden=!fresh;
 }
 function sfPayslipSeen(){if(sfPayslip.slips.length){try{localStorage.setItem(SF_PAYSLIP_SEEN,sfPayslipSeenKey())}catch{}}sfPayslipBadge()}
@@ -196,7 +200,7 @@ async function sfPayslipCheckAccess(){
   sfPayslipWanted=false;
 }
 function sfPayslipTitle(){document.getElementById('app-page-title').textContent=sfPayslipT('My payslip','كشف الراتب');
-  document.getElementById('app-page-subtitle').textContent=sfPayslipT('Your monthly payslip, from the first day of the next month.','كشف راتبك الشهري، من أول يوم في الشهر التالي.')}
+  document.getElementById('app-page-subtitle').textContent=sfPayslipT('Your monthly payslip, from day 30 of the month.','كشف راتبك الشهري، من يوم 30 في الشهر.')}
 showTab=function(name,button){
   const panel=document.getElementById('sf-payslip-panel');
   if(name!=='payslip'){if(panel)panel.hidden=true;return sfPayslipBaseShow(name,button)}

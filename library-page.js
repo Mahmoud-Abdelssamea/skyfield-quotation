@@ -42,7 +42,9 @@ const sfLibPersonName=p=>p?.name_en||p?.name||'';
 const sfLibSafe=s=>String(s||'').replace(/[\\/:*?"<>|\u0000-\u001f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,90)||'file';
 const sfLibExt=f=>(String(f.storage_path).match(/\.(\w+)$/)||[,'pdf'])[1];
 // Files about to expire, for the KPI cards (Iqama and SEC-ID cards are followed on their own page already).
-const sfLibDue=()=>sfLib.files.filter(f=>{const s=sfLibState(f.expiry_date);return s.days!==null&&s.days<=SF_LIB_ALERT_DAYS});
+// The Iqama of a suspended employee is not counted: there is nothing to renew.
+const sfLibStopped=id=>!!sfLib.people.find(p=>String(p.id)===String(id))?.stopped;
+const sfLibDue=()=>sfLib.files.filter(f=>{if(f.doc_type==='iqama'&&sfLibStopped(f.recipient_id))return false;const s=sfLibState(f.expiry_date);return s.days!==null&&s.days<=SF_LIB_ALERT_DAYS});
 
 function sfLibStyles(){
   if(document.getElementById('sf-lib-style'))return;
@@ -74,7 +76,7 @@ function sfLibStyles(){
 .lib-table td{padding:10px 12px;border-bottom:1px solid var(--sf-line);vertical-align:middle}
 .lib-table tr[hidden]{display:none!important}.lib-table tbody tr:hover td{background:#F7F9FC}.lib-table tr.is-selected td{background:#FFF6EE}
 .lib-table input[type=checkbox],.lib-bar input[type=checkbox]{width:17px;height:17px;accent-color:#E8650A;cursor:pointer}
-.lib-person b{display:block;font-weight:700;color:var(--sf-text)}.lib-person small{display:block;color:var(--sf-muted);font-size:11px}
+.lib-person b{display:block;font-weight:700;color:var(--sf-text)}.lib-person small{display:block;color:var(--sf-muted);font-size:11px}.lib-stopped{display:inline-block;padding:1px 8px;border-radius:999px;background:#EEF0F4;color:var(--sf-muted);font-size:11px;font-weight:700}
 .lib-group{display:inline-block;padding:2px 9px;border-radius:999px;background:#EEF1F7;color:var(--sf-navy);font-size:11px;font-weight:700;white-space:nowrap}
 .lib-group.none{background:#FFF8E1;color:#7a5a00}
 .lib-docs{display:flex;flex-wrap:wrap;gap:4px}
@@ -157,7 +159,7 @@ function sfLibRender(){
   const kind=view==='cars'?'car':'person';
   const row=o=>{const key=sfLibOwnerKey(kind,o.id),on=sfLib.sel.has(key),n=sfLibFilesOf(kind,o.id).length;
     const who=kind==='car'?(()=>{const d=sfLib.people.find(p=>String(p.id)===String(o.driver_id));return `<div class="lib-person"><b dir="ltr">${sfLibEsc(o.plate)}</b><small>${sfLibEsc([o.model,d?sfLibT('Driver: ','السائق: ')+d.name:''].filter(Boolean).join(' · ')||'—')}</small></div>`})()
-      :`<div class="lib-person"><b><bdi>${sfLibEsc(o.name)}</bdi></b><small>${sfLibEsc([o.name_en,o.empid].filter(Boolean).join(' · '))}</small></div>`;
+      :`<div class="lib-person"><b><bdi>${sfLibEsc(o.name)}</bdi>${o.stopped?` <span class="lib-stopped">${sfLibEsc(sfStoppedText())}</span>`:''}</b><small>${sfLibEsc([o.name_en,o.empid].filter(Boolean).join(' · '))}</small></div>`;
     const grp=kind==='car'?'':(o.category?`<span class="lib-group">${sfLibEsc(sfLibT(sfLibGroup(o.category)[3],sfLibGroup(o.category)[4]))}</span>`:`<span class="lib-group none">${sfLibEsc(sfLibT('No group','بدون تصنيف'))}</span>`);
     return `<tr class="${on?'is-selected':''}"><td><input type="checkbox" data-lib-pick="${key}"${on?' checked':''} aria-label="${sfLibEsc(sfLibT('Choose','اختيار'))}"></td>
       <td>${who}</td>${kind==='car'?'':`<td>${grp}</td>`}<td>${sfLibDocChips(kind,o)}</td>
@@ -188,14 +190,14 @@ function sfLibRefreshBar(){const panel=document.getElementById('sf-library-panel
 async function sfLibLoad(){
   sfLib.loading=true;sfLibRender();
   try{
-    const [people,cars,files,edit,usage]=await Promise.all([
-      sfDb.from('eq_recipients').select('id,name,name_en,empid,job_title,category,iqama,iqama_expiry,sec_id_no,sec_id_expiry').order('name'),
+    const [people,cars,files,edit,usage,stopped]=await Promise.all([
+      sfDb.from('eq_recipients').select('id,name,name_en,empid,job_title,category,iqama,iqama_expiry,sec_id_no,sec_id_expiry,member_user_id').order('name'),
       sfDb.from('eq_vehicles').select('*').order('plate'),
       sfDb.from('eq_library_files').select('*').order('uploaded_at'),
-      sfDb.rpc('eq_can_edit_documents'),sfDb.rpc('eq_storage_usage')]);
+      sfDb.rpc('eq_can_edit_documents'),sfDb.rpc('eq_storage_usage'),typeof sfStoppedEmployees==='function'?sfStoppedEmployees():new Set()]);
     for(const r of [people,cars,files])if(r.error)throw r.error;
     const warehouse=typeof SF_DOCS_WAREHOUSE==='string'?SF_DOCS_WAREHOUSE:'';
-    sfLib.people=(people.data||[]).filter(p=>p.name!==warehouse);sfLib.cars=cars.data||[];sfLib.files=files.data||[];
+    sfLib.people=(people.data||[]).filter(p=>p.name!==warehouse).map(p=>p.member_user_id&&stopped.has(String(p.member_user_id))?{...p,stopped:true}:p);sfLib.cars=cars.data||[];sfLib.files=files.data||[];
     sfLib.canEdit=!edit.error&&edit.data===true;sfLib.usage=usage.error?null:usage.data;sfLib.loaded=true;
     const keys=new Set([...sfLib.people.map(p=>sfLibOwnerKey('person',p.id)),...sfLib.cars.map(c=>sfLibOwnerKey('car',c.id))]);
     for(const k of [...sfLib.sel])if(!keys.has(k))sfLib.sel.delete(k);

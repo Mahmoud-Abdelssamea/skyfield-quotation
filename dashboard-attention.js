@@ -81,7 +81,10 @@ async function loadAttendance(){
  let iqamas=null;
  try{ // the equipment records (eq_recipients) hold the Iqama dates; only equipment members can read them
   const limit=new Date(Date.now()+45*86400000).toISOString().slice(0,10);
-  const people=await all(sfDb.from('eq_recipients').select('name,iqama_expiry').not('iqama_expiry','is',null).lte('iqama_expiry',limit).order('iqama_expiry'));
+  const due=await all(sfDb.from('eq_recipients').select('name,iqama_expiry,member_user_id').not('iqama_expiry','is',null).lte('iqama_expiry',limit).order('iqama_expiry'));
+  // an employee whose account is suspended or archived is left out: there is nothing to renew
+  const stopped=due.length&&typeof sfStoppedEmployees==='function'?await sfStoppedEmployees():new Set();
+  const people=due.filter(c=>!c.member_user_id||!stopped.has(String(c.member_user_id)));
   iqamas=people.map(c=>({name:c.name,days:daysUntil(c.iqama_expiry)})).filter(c=>c.days!==null&&c.days<=45);
  }catch(_){}
  let calibration=null;

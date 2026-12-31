@@ -31,9 +31,18 @@ function sfDocsText(state,expiry,returnedOn){
 }
 function sfDocsBadge(expiry,returnedOn){const s=sfDocsState(expiry,returnedOn);return `<span class="docs-badge docs-${s.key}">${sfDocsEsc(sfDocsText(s,expiry,returnedOn))}</span>`}
 const sfDocsPerson=r=>r.name!==SF_DOCS_WAREHOUSE;
+// Employees whose account is suspended or archived: their Iqama is no longer followed for renewal; the record and the files stay.
+// Read from the Users & Permissions list, so only its administrator knows them; for anyone else nobody is marked or left out.
+async function sfStoppedEmployees(){
+  if(typeof sfUnifiedAccess==='undefined'||!sfUnifiedAccess?.users_admin)return new Set();
+  try{const {data,error}=await sfDb.rpc('sf_users_list');if(error)throw error;
+    return new Set((data||[]).filter(u=>u.suspended||u.attendance_active===false).map(u=>String(u.user_id)))}
+  catch(error){console.warn('Suspended accounts could not be read',error);return new Set()}
+}
+const sfStoppedText=()=>sfUiLanguage==='ar'?'موقوف':'Suspended';
 // Due within 45 days or expired, most urgent first.
 function sfDocsDue(doc){
-  return sfDocsRows.filter(sfDocsPerson).map(r=>{const s=doc==='iqama'?sfDocsState(r.iqama_expiry,''):sfDocsState(r.sec_id_expiry,r.sec_id_returned_on);return {r,s}})
+  return sfDocsRows.filter(r=>sfDocsPerson(r)&&!(doc==='iqama'&&r.stopped)).map(r=>{const s=doc==='iqama'?sfDocsState(r.iqama_expiry,''):sfDocsState(r.sec_id_expiry,r.sec_id_returned_on);return {r,s}})
     .filter(x=>x.s.days!==null&&x.s.days<=SF_DOCS_ALERT_DAYS).sort((a,b)=>a.s.days-b.s.days);
 }
 function sfDocsListRows(doc){
@@ -84,7 +93,7 @@ function sfDocsStyles(){
 .docs-row-actions{display:flex;flex-wrap:wrap;gap:5px}
 .docs-badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
 .docs-expired,.docs-critical{background:#FDECEC;color:var(--sf-alert-text)}.docs-urgent{background:#FFF1E0;color:var(--sf-warn-text)}
-.docs-soon{background:#FFF8E1;color:#7a5a00}.docs-valid{background:#E8F5EC;color:var(--sf-ok-text)}.docs-returned,.docs-none{background:#EEF0F4;color:var(--sf-muted)}
+.docs-soon{background:#FFF8E1;color:#7a5a00}.docs-valid{background:#E8F5EC;color:var(--sf-ok-text)}.docs-returned,.docs-none,.docs-stopped{background:#EEF0F4;color:var(--sf-muted)}
 .docs-status{padding:10px 16px;color:var(--sf-muted);font-size:13px}
 .docs-sheet{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px}
 .docs-sheet form{background:#fff;border-radius:14px;padding:18px;width:min(420px,100%);max-height:calc(100vh - 32px);overflow:auto;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
@@ -115,7 +124,7 @@ function sfDocsRender(){
     ${kpi('var(--sf-alert)',sfDocsT('Expired SEC-ID cards','بطاقات SEC-ID منتهية'),count('sec_id',true),sfDocsT('Renew now','تحتاج تجديدًا الآن'),'expired')}
     ${kpi('var(--sf-warn)',sfDocsT('SEC-ID cards due','بطاقات SEC-ID قريبة الانتهاء'),count('sec_id',false),sfDocsT('Within 45 days','خلال 45 يومًا'),'due')}</div>`;
   // The employee table, under the two lists of what is due.
-  const worst=r=>{const keys=[sfDocsState(r.iqama_expiry,'').key,sfDocsState(r.sec_id_expiry,r.sec_id_returned_on).key];return keys.includes('expired')?'expired':keys.some(k=>['critical','urgent','soon'].includes(k))?'due':''};
+  const worst=r=>{const keys=[r.stopped?'':sfDocsState(r.iqama_expiry,'').key,sfDocsState(r.sec_id_expiry,r.sec_id_returned_on).key];return keys.includes('expired')?'expired':keys.some(k=>['critical','urgent','soon'].includes(k))?'due':''};
   const rows=sfDocsRows.filter(r=>sfDocsFilter==='all'||(sfDocsFilter==='expired'?worst(r)==='expired':!!worst(r)));
   const L=t=>` data-label="${sfDocsEsc(t)}"`;
   // One button: a small form with the Iqama date, the SEC-ID card and its return to the electricity company.
@@ -130,9 +139,9 @@ function sfDocsRender(){
     ${sfDocsLoading?`<div class="docs-status">${sfDocsEsc(sfDocsT('Loading…','جاري التحميل…'))}</div>`:''}
     <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>${sfDocsEsc(sfDocsT('Employee','الموظف'))}</th><th>${sfDocsEsc(sfDocsT('Code','الكود'))}</th><th>${sfDocsEsc(sfDocsT('Iqama','الإقامة'))}</th><th>SEC-ID</th>${sfDocsCanEdit?`<th>${sfDocsEsc(sfDocsT('Actions','إجراءات'))}</th>`:''}</tr></thead>
     <tbody>${rows.map(r=>`<tr data-search="${sfDocsEsc([r.name,r.name_en,r.empid,r.iqama,r.sec_id_no,r.email].filter(Boolean).join(' ').toLowerCase())}">
-      <td class="docs-name-cell"${L(sfDocsT('Employee','الموظف'))}><div class="docs-person"><span class="docs-avatar">${sfDocsEsc(String(r.name_en||r.name||'?').replace(/[^\p{L}]/gu,'').charAt(0).toUpperCase()||'?')}</span><span><b><bdi>${sfDocsEsc(r.name)}</bdi></b>${r.name_en?`<span class="en" dir="ltr">${sfDocsEsc(r.name_en)}</span>`:''}${r.email?`<span class="en docs-email" dir="ltr">${sfDocsEsc(r.email)}</span>`:''}</span></div></td>
+      <td class="docs-name-cell"${L(sfDocsT('Employee','الموظف'))}><div class="docs-person"><span class="docs-avatar">${sfDocsEsc(String(r.name_en||r.name||'?').replace(/[^\p{L}]/gu,'').charAt(0).toUpperCase()||'?')}</span><span><b><bdi>${sfDocsEsc(r.name)}</bdi></b>${r.stopped?` <span class="docs-badge docs-stopped">${sfDocsEsc(sfStoppedText())}</span>`:''}${r.name_en?`<span class="en" dir="ltr">${sfDocsEsc(r.name_en)}</span>`:''}${r.email?`<span class="en docs-email" dir="ltr">${sfDocsEsc(r.email)}</span>`:''}</span></div></td>
       <td${L(sfDocsT('Code','الكود'))}>${r.empid?`<span class="docs-code" dir="ltr">${sfDocsEsc(r.empid)}</span>`:'—'}</td>
-      <td${L(sfDocsT('Iqama','الإقامة'))}><div class="docs-doc"><span class="no" dir="ltr">${sfDocsEsc(r.iqama||'—')}</span>${sfDocsPerson(r)?sfDocsBadge(r.iqama_expiry,''):''}</div></td>
+      <td${L(sfDocsT('Iqama','الإقامة'))}><div class="docs-doc"><span class="no" dir="ltr">${sfDocsEsc(r.iqama||'—')}</span>${!sfDocsPerson(r)?'':r.stopped?`<span class="docs-badge docs-none">${sfDocsEsc(sfDocsText(sfDocsState(r.iqama_expiry,''),r.iqama_expiry,''))}</span>`:sfDocsBadge(r.iqama_expiry,'')}</div></td>
       <td${L('SEC-ID')}><div class="docs-doc"><span class="no" dir="ltr">${sfDocsEsc(r.sec_id_no||'—')}</span>${sfDocsPerson(r)?sfDocsBadge(r.sec_id_expiry,r.sec_id_returned_on):''}</div></td>
       ${sfDocsCanEdit?`<td${L(sfDocsT('Actions','إجراءات'))}>${actions(r)}</td>`:''}</tr>`).join('')||`<tr><td colspan="5" class="docs-empty">${sfDocsEsc(sfDocsT('No employees match.','لا يوجد موظفون مطابقون.'))}</td></tr>`}</tbody></table></div></div>`;
   // The two lists of what is due, each with print and Excel; they come first, right under the summary.
@@ -156,13 +165,13 @@ function sfDocsApplySearch(){
 async function sfDocsLoad(){
   sfDocsLoading=true;sfDocsRender();
   try{
-    const [{data,error},edit,mail]=await Promise.all([
-      sfDb.from('eq_recipients').select('id,name,name_en,empid,iqama,phone,iqama_expiry,sec_id_no,sec_id_expiry,sec_id_returned_on').order('name'),
-      sfDb.rpc('eq_can_edit_documents'),sfDb.rpc('eq_recipient_emails')]);
+    const [{data,error},edit,mail,stopped]=await Promise.all([
+      sfDb.from('eq_recipients').select('id,name,name_en,empid,iqama,phone,iqama_expiry,sec_id_no,sec_id_expiry,sec_id_returned_on,member_user_id').order('name'),
+      sfDb.rpc('eq_can_edit_documents'),sfDb.rpc('eq_recipient_emails'),sfStoppedEmployees()]);
     if(error)throw error;
     // People linked to an engineer account carry its reminder email (the Engineers page shows the same field).
     const emails=new Map((mail.error?[]:mail.data||[]).map(m=>[String(m.id),m]));
-    sfDocsRows=(data||[]).map(r=>emails.has(String(r.id))?{...r,engineer:true,email:emails.get(String(r.id)).email||'',verified:emails.get(String(r.id)).verified===true}:r);sfDocsCanEdit=!edit.error&&edit.data===true;
+    sfDocsRows=(data||[]).map(r=>r.member_user_id&&stopped.has(String(r.member_user_id))?{...r,stopped:true}:r).map(r=>emails.has(String(r.id))?{...r,engineer:true,email:emails.get(String(r.id)).email||'',verified:emails.get(String(r.id)).verified===true}:r);sfDocsCanEdit=!edit.error&&edit.data===true;
   }catch(error){console.warn('Iqama / SEC-ID list could not be loaded',error);alert(sfDocsT('The Iqama / SEC-ID list could not be loaded. Try again.','تعذر تحميل قائمة الإقامات والبطاقات. حاول مرة أخرى.'))}
   sfDocsLoading=false;sfDocsRender();
 }
