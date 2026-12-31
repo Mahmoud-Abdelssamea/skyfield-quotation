@@ -60,7 +60,7 @@ async function load(){
   if(window.sfEmbeddedLoaded)window.sfEmbeddedLoaded();return;
  }
  members=await checked(db.from('sf_daily_members').select('*'));projects=await checked(db.from('sf_daily_projects').select('*').order('name'));
- void loadProfessions();
+ void loadProfessions();showEnglishNames();
  syncLeaderTabAccess();
  $('who').textContent=me.name;$('tabAdmin').hidden=me.role!=='admin';$('adminNav').hidden=me.role!=='admin';
  await loadProjectVisibility();showPortal(true);renderSecCardBanner();placeExportTools();setAttendanceView(window.sfEmbeddedInitialPanel||'dailySection',false);
@@ -92,6 +92,10 @@ function overviewPeople(){
  return people.map((m,i)=>({m,i,p:prof(m),n:no(m)})).sort((a,b)=>professionRank(a.p)-professionRank(b.p)||a.p.localeCompare(b.p,'ar')
   ||(!a.n||!b.n?(a.n?-1:b.n?1:0):a.n.localeCompare(b.n,'en',{numeric:true}))||a.i-b.i).map(x=>x.m);
 }
+// The English name is kept once, in the equipment section's person record; it is printed on the timesheet.
+let englishNames=new Map();
+async function loadEnglishNames(){englishNames=new Map((await checked(db.rpc('sf_english_names'))||[]).map(r=>[r.user_id,r.name_en]));return englishNames}
+function showEnglishNames(){if(me?.role==='admin')loadEnglishNames().then(renderEngineerList).catch(()=>{})}
 async function loadProfessions(){
  if(me?.role!=='admin')return;
  try{
@@ -559,9 +563,14 @@ submit($('memberForm'),async f=>{
  updates.employee_no=String(v.employee_no||'').trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))||null;
  if(updates.employee_no&&!/^[0-9]{4,20}$/.test(updates.employee_no))throw Error(tr('الرقم الوظيفي أرقام فقط (من 4 إلى 20 رقمًا).'));
  if(updates.employee_no&&updates.employee_no===String(v.engineer_id||'').trim().toLowerCase())updates.employee_no=null;
+ // Left out while the saved name is still loading, so an unread name is never cleared.
+ const english=v.name_en===undefined?undefined:v.name_en.trim().replace(/\s+/g,' ');
+ if(english&&(!/[A-Za-z]/.test(english)||/[\u0600-\u06ff]/.test(english)))throw Error(tr('اكتب الاسم بالإنجليزية بحروف إنجليزية فقط.'));
  let updated;try{updated=await checked(db.from('sf_daily_members').update(updates).eq('user_id',v.user_id).eq('role','engineer').eq('is_active',true).select('user_id'))}
  catch(error){if(/EMPLOYEE_NO_TAKEN|employee_no_key/.test(String(error?.message)))throw Error(tr('الرقم الوظيفي مستخدم لموظف آخر.'));throw error}
  if(!updated?.length)throw Error(tr('المهندس غير متاح للتعديل. حدّث القائمة.'));
+ if(english!==undefined&&english!==(englishNames.get(v.user_id)||''))try{await checked(db.rpc('sf_set_english_name',{p_user:v.user_id,p_name:english}))}
+ catch(error){throw /ENGLISH_NAME_NOT_LINKED/.test(String(error?.message))?Error(tr('حُفظت البيانات الأخرى، ولم يُحفظ الاسم بالإنجليزية لأن سجل الموظف في قسم الأجهزة غير مربوط بحسابه.')):error}
  if(window.sfSaveSupplemental)await window.sfSaveSupplemental(v.user_id,updates);
  await reloadEngineerDirectory();$('editEngineerPanel').hidden=true;
 });
@@ -848,17 +857,18 @@ function renderEngineerList(){
  const all=members.filter(m=>m.role==='engineer'&&m.is_active!==false).sort((a,b)=>empNo(a).localeCompare(empNo(b),'en',{numeric:true}));
  const attention=all.filter(m=>engineerWarnings(m).length);
  for(const b of document.querySelectorAll('#engineerFilters [data-eng-filter]')){b.classList.toggle('active',b.dataset.engFilter===engineerFilter);const n=b.querySelector('b');if(n)n.textContent=b.dataset.engFilter==='attention'?attention.length:all.length}
- const list=(engineerFilter==='attention'?attention:all).filter(m=>(m.name+' '+empNo(m)+' '+m.engineer_id).toLocaleLowerCase().includes(term));
+ const list=(engineerFilter==='attention'?attention:all).filter(m=>(m.name+' '+(englishNames.get(m.user_id)||'')+' '+empNo(m)+' '+m.engineer_id).toLocaleLowerCase().includes(term));
  $('engineerCount').textContent=language==='en'?`${list.length} of ${all.length} active engineers`:`${list.length} من ${all.length} مهندس نشط`;
  const card=m=>{if(!m.sec_card_expiry)return '—';const w=engineerWarnings(m).find(x=>/SEC/.test(x.text));return `<span dir="ltr">${esc(m.sec_card_expiry)}</span>${w?`<small class="eng-flag ${w.tone}">${esc(w.text)}</small>`:''}`};
- $('members').innerHTML=list.map(m=>`<tr><td data-label="${esc(tr('كود الموظف'))}">${esc(empNo(m))}</td><td data-label="${esc(tr('اسم المهندس'))}"><b>${esc(m.name)}</b>${engineerWarnings(m).filter(w=>!/SEC/.test(w.text)).map(w=>`<small class="eng-flag ${w.tone}">${esc(w.text)}</small>`).join('')}</td><td data-label="${esc(tr('بدل داخل الرياض / يوم'))}">${Number(m.inside_rate).toFixed(2)}</td><td data-label="${esc(tr('بدل خارج الرياض / يوم'))}">${Number(m.outside_rate).toFixed(2)}</td><td data-label="${esc(tr('سعر الساعة الإضافية'))}">${Number(m.overtime_rate).toFixed(2)}</td><td data-label="${esc(tr('بطاقة SEC'))}">${card(m)}</td><td><div class="eng-actions"><button type="button" class="secondary" data-edit-member="${esc(m.user_id)}">${esc(tr('تعديل'))}</button><details class="eng-menu"><summary aria-label="${esc(tr('إجراءات أخرى'))}">⋯</summary><div class="eng-menu-list"><button type="button" class="danger" data-remove-member="${esc(m.user_id)}">${esc(tr('حذف المهندس'))}</button></div></details></div></td></tr>`).join('')||`<tr><td colspan="7">${esc(tr('لا يوجد مهندسون مطابقون للبحث.'))}</td></tr>`;
+ $('members').innerHTML=list.map(m=>`<tr><td data-label="${esc(tr('كود الموظف'))}">${esc(empNo(m))}</td><td data-label="${esc(tr('اسم المهندس'))}"><b>${esc(m.name)}</b>${englishNames.has(m.user_id)?`<small class="eng-en"><bdi dir="ltr">${esc(englishNames.get(m.user_id))}</bdi></small>`:''}${engineerWarnings(m).filter(w=>!/SEC/.test(w.text)).map(w=>`<small class="eng-flag ${w.tone}">${esc(w.text)}</small>`).join('')}</td><td data-label="${esc(tr('بدل داخل الرياض / يوم'))}">${Number(m.inside_rate).toFixed(2)}</td><td data-label="${esc(tr('بدل خارج الرياض / يوم'))}">${Number(m.outside_rate).toFixed(2)}</td><td data-label="${esc(tr('سعر الساعة الإضافية'))}">${Number(m.overtime_rate).toFixed(2)}</td><td data-label="${esc(tr('بطاقة SEC'))}">${card(m)}</td><td><div class="eng-actions"><button type="button" class="secondary" data-edit-member="${esc(m.user_id)}">${esc(tr('تعديل'))}</button><details class="eng-menu"><summary aria-label="${esc(tr('إجراءات أخرى'))}">⋯</summary><div class="eng-menu-list"><button type="button" class="danger" data-remove-member="${esc(m.user_id)}">${esc(tr('حذف المهندس'))}</button></div></details></div></td></tr>`).join('')||`<tr><td colspan="7">${esc(tr('لا يوجد مهندسون مطابقون للبحث.'))}</td></tr>`;
 }
 async function reloadEngineerDirectory(){
- members=await checked(db.from('sf_daily_members').select('*'));void loadProfessions();renderEngineerList();renderProjectChoices();renderTimesheetControls();renderApprovalFilters();renderApprovalTable();
+ members=await checked(db.from('sf_daily_members').select('*'));void loadProfessions();showEnglishNames();renderEngineerList();renderProjectChoices();renderTimesheetControls();renderApprovalFilters();renderApprovalTable();
 }
 $('engineerSearch').oninput=renderEngineerList;
 $('engineerFilters').onclick=e=>{const b=e.target.closest('[data-eng-filter]');if(!b)return;engineerFilter=b.dataset.engFilter;renderEngineerList()};
 Object.assign(translations,{'بدل الموقع':'Site allowance'});
+Object.assign(translations,{'الاسم بالإنجليزية':'English name','اكتب الاسم بالإنجليزية بحروف إنجليزية فقط.':'Write the English name in English letters only.','حُفظت البيانات الأخرى، ولم يُحفظ الاسم بالإنجليزية لأن سجل الموظف في قسم الأجهزة غير مربوط بحسابه.':'The other details were saved. The English name was not, because this person\'s equipment record is not linked to the account.'});
 Object.assign(translations,{'الحد الأقصى للشهر':'Monthly maximum','بعد الحد الأقصى للشهر':'after the monthly maximum','سقف بدل الشهر':'Monthly allowance cap','قبل السقف':'before cap'});
 Object.assign(translations,{'يحتاج انتباه':'Needs attention','البدلات غير محددة':'Allowances not set','بطاقة SEC منتهية':'SEC card expired','لا يوجد بريد للتذكير':'No reminder email','بطاقة SEC':'SEC card','إجراءات أخرى':'More actions','تغييرات غير محفوظة':'Unsaved changes'});
 // Accounts (engineers, accountants and the others) are created in one place: the Users & Permissions page.
@@ -868,6 +878,8 @@ $('members').onclick=async e=>{
  const edit=e.target.closest('[data-edit-member]'),remove=e.target.closest('[data-remove-member]');
  if(edit){const member=activeEngineer(edit.dataset.editMember);if(!member)return;
   for(const k of ['user_id','engineer_id','employee_no','name','inside_rate','outside_rate','overtime_rate','sec_card_no','sec_card_expiry','contact_email'])$('memberForm').elements[k].value=member[k]??'';setCardManaged(false);run(async()=>{const link=await checked(db.from('eq_recipients').select('id').eq('member_user_id',member.user_id).maybeSingle());if($('memberForm').elements.user_id.value===member.user_id)setCardManaged(!!link)});
+  const english=$('memberForm').elements.name_en;english.value='';english.disabled=true;
+  run(async()=>{const names=await loadEnglishNames();if($('memberForm').elements.user_id.value===member.user_id){english.value=names.get(member.user_id)||'';english.disabled=false}});
   $('engineerPasswordForm').reset();$('engineerPasswordPanel').open=false;$('editEngineerTitle').textContent=tr('تعديل بيانات المهندس والبدلات')+' — '+member.name;
   if(window.sfLoadSupplemental)run(()=>window.sfLoadSupplemental(member));
   $('editEngineerPanel').hidden=false;$('editEngineerPanel').scrollIntoView({behavior:'smooth',block:'start'});$('memberForm').elements.name.focus({preventScroll:true});

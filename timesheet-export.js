@@ -88,8 +88,8 @@ async function exportEngineerTimesheets(all=false){
  const [year,number]=month.split('-').map(Number),end=`${number===12?year+1:year}-${String(number===12?1:number+1).padStart(2,'0')}-01`;
  $('timesheetOne').disabled=true;$('timesheetAll').disabled=true;
  try{
-  const [rows,logo]=await Promise.all([allRows('sf_daily_records',month+'-01',end),sfTimesheetLogoImage()]),files={},skipped=[];
-  for(const member of targets){const model=sfTimesheetModel(member,rows,month,projects);if(!model.count){skipped.push(member.name);continue}files[sfTimesheetFilename(member,month)]=await sfPagesPdf([sfTimesheetPage(model,logo)])}
+  const [rows,english,logo]=await Promise.all([allRows('sf_daily_records',month+'-01',end),loadEnglishNames(),sfTimesheetLogoImage()]),files={},skipped=[];
+  for(const member of targets){const model=sfTimesheetModel({...member,name:english.get(member.user_id)||member.name},rows,month,projects);if(!model.count){skipped.push(member.name);continue}files[sfTimesheetFilename(member,month)]=await sfPagesPdf([sfTimesheetPage(model,logo)])}
   const names=Object.keys(files);if(!names.length)throw Error(language==='en'?'No approved attendance for this month yet. Pending and rejected records are not exported.':'لا يوجد حضور معتمد لهذا الشهر حتى الآن. السجلات المعلقة والمرفوضة لا تدخل الكشف.');
   if(all)sfTimesheetDownload(fflate.zipSync(files,{level:0}),'SkyField_Timesheets_'+month+'.zip','application/zip');else sfTimesheetDownload(files[names[0]],names[0],'application/pdf');
   message(language==='en'?`Exported ${names.length} timesheet(s). ${skipped.length?skipped.length+' engineers had no matching records.':''}`:`تم تصدير ${names.length} تايم شيت. ${skipped.length?'تم تجاوز '+skipped.length+' مهندس لعدم وجود سجلات مطابقة.':''}`);
