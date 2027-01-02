@@ -97,7 +97,8 @@
   const box=document.getElementById('side-account');if(!box||box.querySelector('.side-myaccount-btn'))return;
   const b=document.createElement('button');b.type='button';b.className='side-myaccount-btn';b.textContent=L('My account','حسابي');
   b.onclick=()=>{if(typeof closeSidebar==='function')closeSidebar();openMyAccount()};
-  const logout=box.querySelector('.side-logout-btn');box.insertBefore(b,logout||null);
+  // First line of the menu that opens from the account row (above the language and Log out).
+  const menu=document.getElementById('side-account-menu')||box;menu.insertBefore(b,menu.firstChild);
  }
 
  const css=document.createElement('style');css.textContent=`

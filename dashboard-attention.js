@@ -48,7 +48,7 @@ function attendanceItems(d){
  if(d.leave?.overdue)out.push({sev:'high',title:L(`${d.leave.overdue} engineer${d.leave.overdue>1?'s':''} back from leave without a recorded return`,`${d.leave.overdue} مهندس انتهت إجازته ولم يُسجَّل رجوعه`),detail:L('Record the actual dates so attendance and payroll are right.','سجّل التواريخ الفعلية ليكون الحضور والرواتب صحيحين.'),btn:L('Open leave requests','فتح طلبات الإجازة'),go:'leave'});
  if(d.periods)out.push({sev:'mid',title:L(`${d.periods} attendance period${d.periods>1?'s':''} awaiting approval`,`${d.periods} فترة حضور بانتظار الاعتماد`),detail:L(`${d.days} day${d.days>1?'s':''} from ${d.engineers} engineer${d.engineers>1?'s':''}${d.months>1?` across ${d.months} months`:''}. Payroll only counts approved days.`,`${d.days} يوم من ${d.engineers} مهندس${d.months>1?` في ${d.months} شهور`:''}. الرواتب لا تحسب إلا الأيام المعتمدة.`),go:'timesheets-pending',btn:L('Review','مراجعة')});
  if(d.pendingExp)out.push({sev:'mid',title:L(`${d.pendingExp} expense${d.pendingExp>1?'s':''} awaiting approval`,`${d.pendingExp} مصروف بانتظار الاعتماد`),detail:L(`${sar2(d.pendingAmt)} in total.`,`بإجمالي ${sar2(d.pendingAmt)}.`),go:'timesheets-expenses',btn:L('Review','مراجعة')});
- if(d.unsettled)out.push({sev:'info',title:L(`${d.unsettled} approved expense${d.unsettled>1?'s':''} not settled`,`${d.unsettled} مصروف معتمد لم يُصفَّ`),detail:L(`${sar2(d.unsettledAmt)} owed to engineers. Export them for accounting from Timesheets & Approvals.`,`${sar2(d.unsettledAmt)} مستحقة للمهندسين. صدّرها للحسابات من التايم شيت والاعتمادات.`),go:'timesheets',btn:L('Open','فتح')});
+ if(d.unsettled)out.push({sev:'info',title:L(`${d.unsettled} approved expense${d.unsettled>1?'s':''} not settled`,`${d.unsettled} مصروف معتمد لم يُصفَّ`),detail:L(`${sar2(d.unsettledAmt)} owed to engineers. Export them for accounting from Approvals.`,`${sar2(d.unsettledAmt)} مستحقة للمهندسين. صدّرها للحسابات من صفحة الاعتمادات.`),go:'timesheets',btn:L('Open','فتح')});
  if(d.secCards&&d.secCards.length){const n=d.secCards.length;
   out.push({sev:d.secCards.some(c=>c.days<=10)?'high':'mid',title:L(`${n} SEC ID card${n>1?'s':''} expiring within 15 days`,`${n} بطاقة SEC تنتهي خلال 15 يومًا`),detail:L('Remind them to send the card to the Qassim office:','ذكّرهم بإرسال البطاقة إلى مكتب القصيم:')+peopleHtml(d.secCards),go:'documents',btn:L('Open Iqama & SEC-ID','فتح الإقامات والبطاقات')});}
  if(d.iqamas&&d.iqamas.length){const n=d.iqamas.length;
@@ -131,7 +131,7 @@ function go(target){
  if(anchor)setTimeout(()=>document.getElementById(anchor)?.scrollIntoView({behavior:'smooth',block:'start'}),400);
 }
 document.addEventListener('click',e=>{if(!e.target.closest)return;const b=e.target.closest('[data-attn-go]');if(b)return go(b.dataset.attnGo);if(e.target.closest('[data-attn-more]')){expanded=true;draw()}});
-// Sidebar counter on "Timesheets & Approvals": periods + expenses waiting for approval (attendance administrators).
+// Sidebar counter on "Approvals": periods + expenses waiting for approval (attendance administrators).
 function badge(){
  const btn=document.querySelector('.side-nav-btn[data-module="timesheets"]');if(!btn)return;
  let el=document.getElementById('side-approval-count');

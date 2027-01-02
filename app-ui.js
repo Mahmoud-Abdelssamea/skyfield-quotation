@@ -97,8 +97,10 @@ function sfInitInterfaceLanguage(){
   sfLoadUserInterfaceLanguage(sfCurrentUser);
 }
 
-function toggleSidebar(){ document.body.classList.toggle('nav-open'); }
-function closeSidebar(){ document.body.classList.remove('nav-open'); }
+// The menu button of the phone drawer says whether the menu is open.
+function sfSidebarState(){ document.querySelector('.mobile-nav-toggle')?.setAttribute('aria-expanded',String(document.body.classList.contains('nav-open'))); }
+function toggleSidebar(){ document.body.classList.toggle('nav-open'); sfSidebarState(); }
+function closeSidebar(){ document.body.classList.remove('nav-open'); sfSidebarState(); }
 function toggleAdvancedFields(){
   document.body.classList.toggle('show-advanced');
   const b=document.getElementById('advanced-fields-btn');
@@ -161,7 +163,7 @@ function showTab(name,btn){
   document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active',b.dataset.builderTab===name));
   document.querySelectorAll('.side-nav-btn').forEach(b=>{
     const target=b.dataset.module;
-    b.classList.toggle('active',isBuilder?target==='activities':target===name);
+    b.classList.toggle('active',isBuilder?target==='quotes':target===name); // a quotation being written belongs to Quotations
   });
   const meta=APP_PAGE_META[name]||APP_PAGE_META.dashboard;
   const title=document.getElementById('app-page-title');if(title)title.textContent=meta[0];

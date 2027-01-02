@@ -893,7 +893,7 @@ html{scroll-behavior:smooth}
 <!-- ═══════════ DEVICES MANAGEMENT PAGE ═══════════ -->
 <div class="page" id="page-devices">
   <div class="card" style="margin-bottom:16px">
-    <div class="card-header">⚙️ إدارة الأجهزة</div>
+    <div class="card-header">⚙️ الأجهزة</div>
     <div class="card-body">
       <div class="btn-row" style="justify-content:flex-start;margin-bottom:16px">
         <button class="btn btn-save" onclick="openDeviceModal()">➕ إضافة جهاز جديد</button>
@@ -2684,7 +2684,7 @@ async function exportDeviceUpdateTemplate() {
     ['2','أدخل المواصفات والماركة، ثم اختر نعم أو لا في عمود المعايرة مطلوبة.'],
     ['3','استخدم التاريخ بصيغة YYYY-MM-DD مثل 2026-07-20.'],
     ['4','يمكن إضافة رابط شهادة، أما رفع ملف PDF أو صورة فيتم من شاشة تعديل الجهاز.'],
-    ['5','بعد الحفظ استخدم زر استيراد التحديثات داخل إدارة الأجهزة أو مركز المعايرة.']
+    ['5','بعد الحفظ استخدم زر استيراد التحديثات داخل صفحة الأجهزة أو مركز المعايرة.']
   ];
   const help=XLSX.utils.aoa_to_sheet(guide);help['!cols']=[{wch:8},{wch:92}];
   XLSX.utils.book_append_sheet(wb,help,'تعليمات');

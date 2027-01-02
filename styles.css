@@ -1294,3 +1294,50 @@ button[aria-busy="true"]{opacity:.6;cursor:progress}
 .sf-dialog .sf-btn-danger:hover{background:#991b1b}
   .pi-progress-table .pi-item-name { display:flex;align-items:center;gap:6px; }
   .pi-progress-table .pi-item-name .pi-item-remove { flex:0 0 auto; }
+/* ── Sidebar, 2 Jan 2027: daily work on top, the groups below, one account row at the bottom ── */
+/* The longest group fits a laptop screen without scrolling; on a shorter window the scroll bar is a thin one. */
+.side-nav{padding-block:10px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.side-nav-top{padding-bottom:8px;margin-bottom:4px;border-bottom:1px solid rgba(255,255,255,.09)}
+body.sf-attendance-only .side-nav-top{padding-bottom:0;margin-bottom:0;border-bottom:0}
+.side-nav-btn{transition:background-color .15s,color .15s,transform .12s cubic-bezier(.23,1,.32,1)}
+.side-nav-btn:active,.side-account-row:active{transform:scale(.98)}
+.side-nav-btn:focus-visible,.side-account-row:focus-visible,.side-close:focus-visible,.side-account-menu button:focus-visible{outline:2px solid #fdba74;outline-offset:-2px}
+.side-brand{position:relative}
+.side-close{display:none;position:absolute;top:10px;inset-inline-end:8px;width:44px;height:44px;border:0;border-radius:10px;background:transparent;color:rgba(255,255,255,.8);font-size:18px;line-height:1;cursor:pointer;align-items:center;justify-content:center}
+.side-close:hover{background:rgba(255,255,255,.08);color:#fff}
+/* The account row opens My account, the language and Log out (they used to fill the bottom of the menu). */
+.side-footer{position:relative;padding:8px 10px}
+.side-account{border:0;background:none;border-radius:0;padding:0;margin:0}
+.side-account-row{width:100%;min-height:48px;gap:10px;padding:6px 8px;border:0;border-radius:10px;background:transparent;color:inherit;font-family:'Inter','Tajawal',sans-serif;text-align:start;cursor:pointer;transition:background-color .15s,transform .12s cubic-bezier(.23,1,.32,1)}
+.side-account-row:hover,.side-account-row[aria-expanded="true"]{background:rgba(255,255,255,.08)}
+.side-account-avatar{width:32px;height:32px;flex:0 0 32px;font-size:12px}
+.side-account-name,.side-account-email{display:block}
+.side-account-name{font-size:12.5px}
+.side-account-chevron{width:16px;height:16px;flex:0 0 16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.6;transition:transform .16s cubic-bezier(.23,1,.32,1)}
+.side-account-row[aria-expanded="true"] .side-account-chevron{transform:rotate(180deg)}
+.side-account-menu{position:absolute;inset-inline:10px;bottom:calc(100% - 4px);z-index:5;display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:#1d3a66;box-shadow:0 -12px 30px rgba(6,16,33,.45);transform-origin:50% 100%;opacity:1;transform:none;transition:opacity .14s cubic-bezier(.23,1,.32,1),transform .14s cubic-bezier(.23,1,.32,1)}
+@starting-style{.side-account-menu{opacity:0;transform:translateY(6px) scale(.98)}}
+.side-account-menu[hidden]{display:none}
+.side-account-menu .side-myaccount-btn,.side-account-menu .side-logout-btn{width:100%;min-height:40px;margin:0;padding:0 12px;border:0;border-radius:8px;background:transparent;font:600 12.5px 'Inter','Tajawal',sans-serif;text-align:start;cursor:pointer;transition:background-color .15s,color .15s}
+.side-account-menu .side-myaccount-btn{color:#fff}
+.side-account-menu .side-myaccount-btn:hover{background:rgba(255,255,255,.1)}
+.side-account-menu .side-logout-btn{color:#ffb8b8}
+.side-account-menu .side-logout-btn:hover{background:rgba(204,34,34,.3);color:#fff}
+.side-account-menu .sf-language-switcher.in-sidebar{margin:0;min-height:40px;border-radius:8px}
+.side-account-menu .side-language-slot:empty{display:none}
+@media (prefers-reduced-motion:reduce){.side-account-menu,.side-account-chevron,.side-nav-btn,.side-account-row{transition:none}.side-nav-btn:active,.side-account-row:active{transform:none}}
+/* Backup is a page of the menu (Settings): its tools show only while it is open. */
+.backup-tools-panel,.backup-tools-panel.open{display:none}
+body[data-module="backup"] .backup-tools-panel{display:flex;padding:18px 20px;gap:12px}
+body[data-module="backup"] .backup-tools-panel>div:first-child{flex:1 1 100%!important;font-size:13px!important;line-height:1.7}
+/* Phone drawer: a close button, and rows a finger can hit (44 px). */
+@media (max-width:820px){
+  .mobile-nav-toggle{width:44px;height:44px;flex:0 0 44px}
+  .side-close{display:flex}
+  .side-brand{padding-inline-end:56px}
+  .side-nav-btn{min-height:44px;font-size:14px}
+  .side-nav-folding .side-nav-label{min-height:44px;font-size:12px}
+  .side-account-menu .side-myaccount-btn,.side-account-menu .side-logout-btn,.side-account-menu .sf-language-switcher.in-sidebar{min-height:44px}
+}
+/* The empty frame of the native pages would show as a line under the backup tools. */
+body[data-module="backup"] .panel-wrap{display:none}

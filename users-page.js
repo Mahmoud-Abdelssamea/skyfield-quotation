@@ -32,7 +32,7 @@ function sfUsersMatches(u){
 // Why a role cannot be switched on this account (the database refuses it too), or '' when it can.
 function sfUsersRoleBlocked(u,role){
   if(u.protected)return sfUsersT('The system administrator account cannot be changed here.','حساب مدير النظام لا يتغير من هنا.');
-  if(['accountant','employee'].includes(role)&&u.commercial)return sfUsersT('Commercial accounts do not open attendance or the Accounts page.','الحسابات التجارية لا تفتح الحضور أو صفحة الحسابات.');
+  if(['accountant','employee'].includes(role)&&u.commercial)return sfUsersT('Commercial accounts do not open attendance or the Expense payments page.','الحسابات التجارية لا تفتح الحضور أو صفحة صرف المصروفات.');
   if(['hr','storekeeper'].includes(role)&&['admin','viewer'].includes(u.equipment))return sfUsersT('This account has another equipment role.','هذا الحساب له دور آخر في الأجهزة.');
   if(role==='payroll_hr'&&!sfUsersRoles(u).payroll_hr&&!u.equipment&&!(u.attendance_role&&u.attendance_active))return sfUsersT('Give the account a role first.','أضف دورًا للحساب أولًا.');
   return '';
@@ -138,7 +138,7 @@ function sfUsersFormHtml(){
         :`<label>${sfUsersEsc(sfUsersT('E-mail','البريد الإلكتروني'))}<input name="email" type="email" required maxlength="254" dir="ltr" value="${sfUsersEsc(d.email)}"></label>`}
       <label>${sfUsersEsc(sfUsersT('Password','كلمة المرور'))}<input name="password" type="password" required autocomplete="new-password" dir="ltr" minlength="8" maxlength="128"></label>
     </div>
-    <p class="users-hint">${sfUsersEsc(sfUsersT('Password: at least 8 letters or digits.','كلمة المرور: 8 خانات على الأقل، حروف أو أرقام.')+(code?' '+sfUsersT('Set the wage and job details afterwards on the Engineers page.','حدّد الأجر وبيانات الوظيفة بعد ذلك من صفحة المهندسين.'):''))}</p>
+    <p class="users-hint">${sfUsersEsc(sfUsersT('Password: at least 8 letters or digits.','كلمة المرور: 8 خانات على الأقل، حروف أو أرقام.')+(code?' '+sfUsersT('Set the wage and job details afterwards on the Staff page.','حدّد الأجر وبيانات الوظيفة بعد ذلك من صفحة الموظفين.'):''))}</p>
     ${office&&d.roles.length?`<label class="users-check"><input type="checkbox" name="commercial"${d.commercial?' checked':''}> ${sfUsersEsc(sfUsersT('Also open the commercial pages (limited: quotations, projects, invoices — no salaries or engineers)','يدخل كمان الأقسام التجارية (محدود: عروض الأسعار والمشاريع والفواتير — بدون الرواتب والمهندسين)'))}</label>`:''}
     <div class="users-row-actions"><button type="submit" class="users-btn primary">${sfUsersEsc(sfUsersT('Create account','إنشاء الحساب'))}</button><button type="button" class="users-btn" data-users-cancel>${sfUsersEsc(sfUsersT('Cancel','إلغاء'))}</button></div>
   </form>`;
@@ -315,7 +315,7 @@ async function sfUsersCreate(form){
     sfUsersAdding=false;sfUsersDraft={name:'',roles:[],login:'email',code:'',email:'',commercial:false};
     sfUsersNote=missed?{ok:false,text:sfUsersT('Account created, but commercial access was not saved: ','تم إنشاء الحساب، لكن صلاحية الأقسام التجارية لم تُحفظ: ')+missed}
       :{ok:true,text:(d.login==='code'?sfUsersT('Account created. It signs in with the employee code.','تم إنشاء الحساب. يدخل بكود الموظف.'):sfUsersT('Account created. It signs in from the same site with its e-mail and password.','تم إنشاء الحساب. يدخل من نفس الموقع بالبريد وكلمة المرور.'))
-        +(d.roles.includes('employee')?' '+sfUsersT('Set the wage and job details on the Engineers page.','حدّد الأجر وبيانات الوظيفة من صفحة المهندسين.'):'')};
+        +(d.roles.includes('employee')?' '+sfUsersT('Set the wage and job details on the Staff page.','حدّد الأجر وبيانات الوظيفة من صفحة الموظفين.'):'')};
     await sfUsersLoad();
   }catch(error){if(submit)submit.disabled=false;fail(sfUsersError(error))}
 }

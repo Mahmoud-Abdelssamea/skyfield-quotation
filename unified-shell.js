@@ -2,7 +2,7 @@
 // One navigation and authentication shell; attendance modules share this verified session.
 let sfUnifiedProfile=null,sfAttendanceOnly=false,sfUnifiedRoute='',sfUnifiedFrameReady=false,sfUnifiedReviewTimer=0;
 let sfUnifiedDesired=location.hash.slice(1)||localStorage.getItem('sfLastModule')||'dashboard';
-const sfUnifiedRoutes={accounting:['Accounts','Approved engineers’ invoices and payment preparation.','accountingSection'],engineers:['Engineers','إدارة المهندسين','engineersSection'],attendance:['Attendance','Record attendance by period.','dailySection'],expenses:['Field Expenses','Engineers’ expense receipts and requests.','expenseSection'],timesheets:['Timesheets & Approvals','Attendance and expense approvals, history, and Excel export.','monthlySection'],attendancesettings:['Attendance Settings','Projects available to engineers for attendance.','admin']};
+const sfUnifiedRoutes={accounting:['Expense payments','Approved engineers’ invoices and payment preparation.','accountingSection'],engineers:['Staff','Each person’s job details, salary, allowances and sign-in.','engineersSection'],attendance:['My attendance','Record attendance by period.','dailySection'],expenses:['My expenses','Engineers’ expense receipts and requests.','expenseSection'],timesheets:['Approvals','Attendance and expense approvals, history, and Excel export.','monthlySection'],attendancesettings:['Attendance projects','Projects available to engineers for attendance.','admin']};
 const sfUnifiedNativeTabs=['dashboard','activities','equipment','costplanning','conditions','projects','projectdetails','quotes','proformas','analytics','engineers','payroll','costsettings'];
 const sfUnifiedBaseShow=showTab,sfUnifiedBaseUnlock=sfUnlockApp,sfUnifiedBaseLock=sfLockApp,sfUnifiedBaseAuth=sfHandleAuthState,sfUnifiedBaseAccess=sfApplyRoleAccess,sfUnifiedBaseLanguage=sfSetInterfaceLanguage,sfUnifiedBasePull=sfCloudPullAll;
 // Commercial access and equipment role of the signed-in account (sf_my_access, managed on the Users & Permissions page).
@@ -41,7 +41,8 @@ function sfUnifiedAllowed(route){
 function sfUnifiedApplyAccess(){
  document.body.classList.toggle('sf-attendance-only',sfAttendanceOnly);
  for(const button of document.querySelectorAll('.side-nav-btn[data-module]'))button.style.display=sfUnifiedAllowed(button.dataset.module)?'':'none';
- const sync=document.querySelector('[data-unified-sync]');if(sync)sync.style.display=!sfAttendanceOnly&&sfUnifiedProfile?.role==='admin'&&sfHasAccess('payroll')?'':'none';
+ // Sync is a button of the Attendance projects page (it adds the new projects to that list).
+ const sync=document.querySelector('[data-unified-sync]');if(sync)sync.hidden=!(sfUnifiedRoute==='attendancesettings'&&!sfAttendanceOnly&&sfUnifiedProfile?.role==='admin'&&sfHasAccess('payroll'));
   if(sfUnifiedProfile?.role==='engineer'){const btn=document.querySelector('button.side-nav-btn[data-module="timesheets"]');if(btn)btn.innerHTML=(btn.querySelector('.side-nav-icon')?.outerHTML||'')+(sfUiLanguage==='ar'?'المصروفات والتايم شيت':'Expenses & Timesheets');if(sfUnifiedRoute==='timesheets'){document.getElementById('app-page-title').textContent=sfUiLanguage==='ar'?'المصروفات والتايم شيت':'Expenses & Timesheets';document.getElementById('app-page-subtitle').textContent=sfUiLanguage==='ar'?'تابع حضورك ومصروفاتك وحمّل التايم شيت المعتمد':'Track attendance and expenses, and download your approved timesheet';}}
   sfUnifiedRefreshNavGroups();
 }
@@ -80,7 +81,7 @@ function sfUnifiedOpenModule(){
  const frame=document.getElementById('sf-unified-frame');
  if(!frame.getAttribute('src')){
   sfUnifiedFrameReady=false;document.getElementById('sf-unified-notice').innerHTML=sfUnifiedLoadingHtml();frame.hidden=true;
-  frame.onload=()=>{if(sfAuthReady)frame.hidden=false;};frame.src='attendance-module.html?v=20270102-fixes';
+  frame.onload=()=>{if(sfAuthReady)frame.hidden=false;};frame.src='attendance-module.html?v=20270102-menu';
  }else if(sfUnifiedFrameReady){
   frame.contentWindow.sfSetEmbeddedView(sfUnifiedRoutes[sfUnifiedRoute][2],sfUiLanguage,sfCurrentUser.id);frame.hidden=false;
  }

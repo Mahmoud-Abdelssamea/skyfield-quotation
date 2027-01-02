@@ -1,5 +1,5 @@
 'use strict';
-// Equipment & Custody: the equipment page (equipment-module.html) in a frame, sharing this sign-in. Its seven sections
+// Equipment & Custody: the equipment page (equipment-module.html) in a frame, sharing this sign-in. Its sections
 // are items of the main sidebar with their own address (#devices, #devices-log, …); the frame has no header or tabs of
 // its own, grows to its content so the main page is the only scroll, and opens its windows where the user is looking.
 // Shown to equipment members (admin, storekeeper, viewer: eq_is_member); recording a movement to admin and storekeeper.
@@ -11,12 +11,12 @@ const sfEquipmentIsRoute=name=>Object.prototype.hasOwnProperty.call(SF_EQUIPMENT
 let sfEquipmentWanted=(()=>{const h=location.hash.slice(1),last=localStorage.getItem('sfLastModule');return sfEquipmentIsRoute(h)?h:!location.hash&&sfEquipmentIsRoute(last)?last:''})();
 const sfEquipmentBaseShow=showTab,sfEquipmentBaseAllowed=sfUnifiedAllowed,sfEquipmentBaseUnlock=sfUnlockApp,sfEquipmentBaseLock=sfLockApp,sfEquipmentBaseLanguage=sfSetInterfaceLanguage;
 const SF_EQUIPMENT_TITLE={
-  dashboard:[['Equipment dashboard','Inventory, calibration and custody at a glance.'],['لوحة الأجهزة','صورة سريعة للمخزون والمعايرة والعُهد.']],
+  dashboard:[['Equipment overview','Inventory, calibration and custody at a glance.'],['نظرة عامة على الأجهزة','صورة سريعة للمخزون والمعايرة والعُهد.']],
   form:[['Record a movement','Hand out, receive, or send a device for calibration or maintenance.'],['تسجيل حركة','تسليم جهاز أو استلامه أو إرساله للمعايرة أو الصيانة.']],
   log:[['Movement log','Every hand-out and return, with print and Excel.'],['سجل الحركات','كل حركات التسليم والاستلام، مع الطباعة وExcel.']],
   inv:[['Inventory','Where each device is now and its status.'],['المخزون','مكان كل جهاز الآن وحالته.']],
   calibration:[['Calibration','Certificates and due dates, with alerts at 60, 30 and 7 days.'],['المعايرة','الشهادات ومواعيد المعايرة، مع تنبيه قبل 60 و30 و7 أيام.']],
-  devices:[['Manage devices','Add and edit devices, types and certificates.'],['إدارة الأجهزة','إضافة الأجهزة وتعديلها وأنواعها وشهاداتها.']],
+  devices:[['Devices','Every device: where it is now, its status and its calibration.'],['الأجهزة','كل الأجهزة: مكان كل جهاز الآن وحالته ومعايرته.']],
   settings:[['Recipients & sites','Engineers and staff who receive devices, and work sites.'],['المستلمون والمواقع','المهندسون والموظفون المستلمون للأجهزة ومواقع العمل.']]
 };
 const sfEquipmentT=(en,ar)=>sfUiLanguage==='ar'?ar:en;
@@ -111,6 +111,7 @@ window.addEventListener('scroll',sfEquipmentViewport,{passive:true});window.addE
 function sfEquipmentTabChanged(frameWindow,tab){
   const frame=document.getElementById('sf-equipment-frame');
   if(!frame||frameWindow!==frame.contentWindow||!SF_EQUIPMENT_ROUTE[tab]||sfEquipmentTab===tab)return;
+  if(tab==='inv')return showTab('devices-manage'); // one page now: Devices
   sfEquipmentTab=tab;sfEquipmentMark(SF_EQUIPMENT_ROUTE[tab]);window.scrollTo({top:0,behavior:'smooth'});
 }
 function sfEquipmentTitle(){
@@ -139,6 +140,9 @@ function sfEquipmentHide(){const panel=document.getElementById('sf-equipment-pan
 function sfEquipmentClear(){sfEquipmentHide();sfEquipmentObserver?.disconnect();sfEquipmentFrameReady=false;const frame=document.getElementById('sf-equipment-frame');if(frame)frame.removeAttribute('src')}
 
 showTab=function(name,button){
+  // The Inventory list and Manage devices showed the same devices: they are one page now, Devices (an old address
+  // or a saved last page of Inventory opens it).
+  if(name==='devices-inv')name='devices-manage';
   if(!sfEquipmentIsRoute(name)){sfEquipmentHide();return sfEquipmentBaseShow(name,button)}
   if(!sfAuthReady||!sfEquipmentChecked){sfEquipmentWanted=name;return}
   if(!sfUnifiedAllowed(name))return sfEquipmentAccess?showTab('devices'):sfEquipmentBaseShow(sfUnifiedHome());
@@ -152,7 +156,7 @@ showTab=function(name,button){
   if(!frame.getAttribute('src')){
     sfEquipmentFrameReady=false;
     frame.onload=()=>{sfEquipmentFrameReady=true;sfEquipmentOpenTab();sfEquipmentWatchStatus();sfEquipmentCopyStatus();sfEquipmentViewport()};
-    frame.src='equipment-module.html?v=20270102-fixes&lang='+(sfUiLanguage==='ar'?'ar':'en');
+    frame.src='equipment-module.html?v=20270102-menu&lang='+(sfUiLanguage==='ar'?'ar':'en');
   }else sfEquipmentOpenTab();
   closeSidebar();window.scrollTo({top:0,behavior:'smooth'});
 };

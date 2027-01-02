@@ -41,3 +41,24 @@ async function sfFullBackup(button){
 function sfFullBackupAccess(){const b=document.getElementById('full-backup-btn');if(b)b.hidden=!(typeof sfUnifiedProfile!=='undefined'&&sfUnifiedProfile?.role==='admin')}
 const sfFullBackupBaseToggle=toggleBackupTools;
 toggleBackupTools=function(){sfFullBackupAccess();return sfFullBackupBaseToggle.apply(this,arguments)};
+
+// ── Backup page (Settings › Backup): the backup tools, opened from the menu like any other page ──
+// Open to whoever opens the commercial pages, as the button at the bottom of the menu was; the full backup stays with
+// the administrator. The tools show only while this page is open (styles.css), whatever page comes next.
+const sfBackupBaseAllowed=sfUnifiedAllowed,sfBackupBaseShow=showTab;
+sfUnifiedAllowed=function(route){return route==='backup'?sfBackupBaseAllowed('dashboard'):sfBackupBaseAllowed(route)};
+function sfBackupTitle(){document.getElementById('app-page-title').textContent='Backup';document.getElementById('app-page-subtitle').textContent='Data backup, and moving the settings between computers.'}
+showTab=function(name,button){
+  if(name!=='backup')return sfBackupBaseShow(name,button);
+  if(!sfAuthReady)return sfBackupBaseShow(name,button);
+  if(!sfUnifiedAllowed('backup'))return sfBackupBaseShow(sfUnifiedHome());
+  for(const tab of sfUnifiedNativeTabs){const el=document.getElementById('tab-'+tab);if(el)el.style.display='none'}
+  for(const el of document.querySelectorAll('[id^="sf-"][id$="-panel"]'))el.hidden=true;
+  document.getElementById('command-primary-action').hidden=true;
+  sfUnifiedRoute='backup';sfUnifiedDesired='backup';document.body.dataset.module='backup';
+  document.querySelectorAll('.side-nav-btn[data-module]').forEach(el=>el.classList.toggle('active',el.dataset.module==='backup'));
+  document.querySelectorAll('.tab-btn').forEach(el=>el.classList.remove('active'));
+  sfBackupTitle();sfFullBackupAccess();
+  history.replaceState(null,'','#backup');localStorage.setItem('sfLastModule','backup');
+  closeSidebar();window.scrollTo({top:0,behavior:'smooth'});sfUnifiedApplyAccess();
+};

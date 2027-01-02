@@ -67,7 +67,7 @@ function quoteEquipmentRows(){
 function buildEq(){
  const el=document.getElementById('eq-list');if(!el)return;el.innerHTML='';
  const rows=quoteEquipmentRows();
- if(!rows.length){el.innerHTML=`<div class="eq-empty">${typeof sfUiLanguage!=='undefined'&&sfUiLanguage==='ar'?'لا توجد أجهزة بعد. أضفها من قائمة الأجهزة.':'No equipment yet. Add devices in the Equipment Library.'}</div>`;return}
+ if(!rows.length){el.innerHTML=`<div class="eq-empty">${typeof sfUiLanguage!=='undefined'&&sfUiLanguage==='ar'?'لا توجد أجهزة بعد. أضفها من صفحة أسعار تأجير الأجهزة.':'No equipment yet. Add devices on the Equipment rental prices page.'}</div>`;return}
  rows.forEach(({key,kit,mfr,rates,archived})=>{
   const chk=!!selEq[key],qty=eqQty[key]||1;
   const unit=chk?sfEqUnitOf(selEq[key]):(rates[sfEqUnitChoice[key]]>0?sfEqUnitChoice[key]:sfEqDefaultUnit(rates));

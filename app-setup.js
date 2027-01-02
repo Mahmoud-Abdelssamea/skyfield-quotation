@@ -409,10 +409,10 @@ const APP_PAGE_META = {
   projectdetails: ['Project Details','Complete project workspace: finance, invoices, engineers, payroll, expenses, and documents.'],
   quotes: ['Quotations','Review saved offers and convert approved quotations into projects.'],
   proformas: ['Proforma Invoices','Create and track advance, progress-based, fixed, and full invoices.'],
-  analytics: ['Analytics','Profitability, collection, monthly trend, and engineer utilisation.'],
-  engineers: ['Engineers','Maintain engineer availability, LOA classification, payroll details, and internal rates.'],
+  analytics: ['Reports & profitability','Profitability, collection, monthly trend, and engineer utilisation.'],
+  engineers: ['Staff','Maintain engineer availability, LOA classification, payroll details, and internal rates.'],
   payroll: ['Payroll','Prepare monthly attendance, payroll, approvals, Excel export, and actual project cost.'],
-  costsettings: ['Equipment Library','Devices and their prices per day, week and month, offered in quotations.']
+  costsettings: ['Equipment rental prices','Devices and their prices per day, week and month, offered in quotations.']
 };
 
 // Interface language is independent from the customer-facing condition
