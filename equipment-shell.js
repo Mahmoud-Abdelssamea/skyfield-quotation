@@ -80,11 +80,13 @@ function sfEquipmentWatchStatus(){
   sfEquipmentObserver=new MutationObserver(sfEquipmentCopyStatus);
   for(const id of ['sync-badge','total-lbl']){const el=d.getElementById(id);if(el)sfEquipmentObserver.observe(el,{childList:true,characterData:true,subtree:true,attributes:true})}
 }
-// The frame tells us its content height; the main page scrolls, never the frame.
+// The frame tells us its content height; the main page scrolls, never the frame. The frame cannot scroll, so the
+// limit only guards against a runaway height and stays far above the longest list (a phone shows one card per
+// record): a lower limit cuts the last records off.
 function sfEquipmentResize(frameWindow,height){
   const frame=document.getElementById('sf-equipment-frame');
   if(!frame||frameWindow!==frame.contentWindow||!Number.isFinite(height))return;
-  frame.style.height=Math.max(420,Math.min(20000,Math.ceil(height)))+'px';
+  frame.style.height=Math.max(420,Math.min(2000000,Math.ceil(height)))+'px';
   sfEquipmentViewport();
 }
 // The part of the frame on screen (below the sticky page header), so windows and messages open there.
@@ -150,7 +152,7 @@ showTab=function(name,button){
   if(!frame.getAttribute('src')){
     sfEquipmentFrameReady=false;
     frame.onload=()=>{sfEquipmentFrameReady=true;sfEquipmentOpenTab();sfEquipmentWatchStatus();sfEquipmentCopyStatus();sfEquipmentViewport()};
-    frame.src='equipment-module.html?v=20261227-certificate&lang='+(sfUiLanguage==='ar'?'ar':'en');
+    frame.src='equipment-module.html?v=20270102-fixes&lang='+(sfUiLanguage==='ar'?'ar':'en');
   }else sfEquipmentOpenTab();
   closeSidebar();window.scrollTo({top:0,behavior:'smooth'});
 };

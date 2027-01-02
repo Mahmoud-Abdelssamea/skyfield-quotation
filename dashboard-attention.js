@@ -47,7 +47,7 @@ function attendanceItems(d){
  if(d.leave?.waiting)out.push({sev:'mid',title:L(`${d.leave.waiting} leave request${d.leave.waiting>1?'s':''} waiting for your decision`,`${d.leave.waiting} طلب إجازة بانتظار قرارك`),detail:L('Approve or reject on the leave page.','وافق أو ارفض من صفحة الإجازات.'),btn:L('Open leave requests','فتح طلبات الإجازة'),go:'leave'});
  if(d.leave?.overdue)out.push({sev:'high',title:L(`${d.leave.overdue} engineer${d.leave.overdue>1?'s':''} back from leave without a recorded return`,`${d.leave.overdue} مهندس انتهت إجازته ولم يُسجَّل رجوعه`),detail:L('Record the actual dates so attendance and payroll are right.','سجّل التواريخ الفعلية ليكون الحضور والرواتب صحيحين.'),btn:L('Open leave requests','فتح طلبات الإجازة'),go:'leave'});
  if(d.periods)out.push({sev:'mid',title:L(`${d.periods} attendance period${d.periods>1?'s':''} awaiting approval`,`${d.periods} فترة حضور بانتظار الاعتماد`),detail:L(`${d.days} day${d.days>1?'s':''} from ${d.engineers} engineer${d.engineers>1?'s':''}${d.months>1?` across ${d.months} months`:''}. Payroll only counts approved days.`,`${d.days} يوم من ${d.engineers} مهندس${d.months>1?` في ${d.months} شهور`:''}. الرواتب لا تحسب إلا الأيام المعتمدة.`),go:'timesheets-pending',btn:L('Review','مراجعة')});
- if(d.pendingExp)out.push({sev:'mid',title:L(`${d.pendingExp} expense${d.pendingExp>1?'s':''} awaiting approval`,`${d.pendingExp} مصروف بانتظار الاعتماد`),detail:L(`${sar2(d.pendingAmt)} in total.`,`بإجمالي ${sar2(d.pendingAmt)}.`),go:'timesheets',btn:L('Review','مراجعة')});
+ if(d.pendingExp)out.push({sev:'mid',title:L(`${d.pendingExp} expense${d.pendingExp>1?'s':''} awaiting approval`,`${d.pendingExp} مصروف بانتظار الاعتماد`),detail:L(`${sar2(d.pendingAmt)} in total.`,`بإجمالي ${sar2(d.pendingAmt)}.`),go:'timesheets-expenses',btn:L('Review','مراجعة')});
  if(d.unsettled)out.push({sev:'info',title:L(`${d.unsettled} approved expense${d.unsettled>1?'s':''} not settled`,`${d.unsettled} مصروف معتمد لم يُصفَّ`),detail:L(`${sar2(d.unsettledAmt)} owed to engineers. Export them for accounting from Timesheets & Approvals.`,`${sar2(d.unsettledAmt)} مستحقة للمهندسين. صدّرها للحسابات من التايم شيت والاعتمادات.`),go:'timesheets',btn:L('Open','فتح')});
  if(d.secCards&&d.secCards.length){const n=d.secCards.length;
   out.push({sev:d.secCards.some(c=>c.days<=10)?'high':'mid',title:L(`${n} SEC ID card${n>1?'s':''} expiring within 15 days`,`${n} بطاقة SEC تنتهي خلال 15 يومًا`),detail:L('Remind them to send the card to the Qassim office:','ذكّرهم بإرسال البطاقة إلى مكتب القصيم:')+peopleHtml(d.secCards),go:'documents',btn:L('Open Iqama & SEC-ID','فتح الإقامات والبطاقات')});}
@@ -64,7 +64,7 @@ async function loadAttendance(){
  const all=async(q)=>{const {data,error}=await q;if(error)throw error;return data||[]};
  const [records,pendingExp,unsettled]=await Promise.all([
   all(sfDb.from('sf_daily_records').select('user_id,period_id,day').eq('review','pending').range(0,4999)),
-  all(sfDb.from('sf_daily_expenses').select('amount').eq('review','pending').range(0,4999)),
+  all(sfDb.from('sf_daily_expenses').select('amount,day').eq('review','pending').range(0,4999)),
   all(sfDb.from('sf_daily_expenses').select('amount').eq('review','approved').is('settled_at',null).range(0,4999))]);
  const sum=list=>list.reduce((s,r)=>s+(Number(r.amount)||0),0);
  let noLocation=null;
@@ -107,7 +107,7 @@ async function loadAttendance(){
   const {data,error}=await sfDb.rpc('sf_leave_waiting');if(!error)leave=data;
  }catch(_){}
  return{leave,periods:new Set(records.map(r=>r.user_id+'|'+(r.period_id||r.day))).size,days:records.length,engineers:new Set(records.map(r=>r.user_id)).size,months:months.length,oldestMonth:months[0]||'',
-  pendingExp:pendingExp.length,pendingAmt:sum(pendingExp),unsettled:unsettled.length,unsettledAmt:sum(unsettled),noLocation,secCards,iqamas,calibration,library};
+  pendingExp:pendingExp.length,pendingAmt:sum(pendingExp),expMonth:pendingExp.map(r=>String(r.day).slice(0,7)).sort()[0]||'',unsettled:unsettled.length,unsettledAmt:sum(unsettled),noLocation,secCards,iqamas,calibration,library};
 }
 function draw(){
  const root=document.getElementById('dash-attention');if(!root)return;
@@ -123,7 +123,9 @@ function go(target){
  const open=m=>showTab(m,document.querySelector(`.side-nav-btn[data-module="${m}"]`));
  const [page,anchor]=target.split(':');
  // Pending periods: open the approvals on the oldest month that still has some.
- if(page==='timesheets-pending'){try{if(att.data?.oldestMonth)sessionStorage.setItem('sfApprovalMonth',att.data.oldestMonth)}catch(e){}open('timesheets');return}
+ if(page==='timesheets-pending'){try{if(att.data?.oldestMonth)sessionStorage.setItem('sfApprovalMonth',att.data.oldestMonth);sessionStorage.removeItem('sfApprovalType')}catch(e){}open('timesheets');return}
+ // Pending expenses: the expenses list of the oldest month that still has some.
+ if(page==='timesheets-expenses'){try{if(att.data?.expMonth)sessionStorage.setItem('sfApprovalMonth',att.data.expMonth);sessionStorage.setItem('sfApprovalType','expenses')}catch(e){}open('timesheets');return}
  if(page==='proformas-unlinked'){open('proformas');const f=document.getElementById('if-project');if(f&&[...f.options].some(o=>o.value==='__none')){f.value='__none';renderProformas()}return}
  open(page);
  if(anchor)setTimeout(()=>document.getElementById(anchor)?.scrollIntoView({behavior:'smooth',block:'start'}),400);

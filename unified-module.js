@@ -11,7 +11,10 @@ window.sfSetEmbeddedView=function(panel,lang,userId){
  if(panel==='engineersSection'&&!sfHost.sfUnifiedCanManage())panel='dailySection';
  setAttendanceView(panel,false);document.body.dataset.embeddedView=panel==='engineersSection'?'engineers':panel;
  if(language!==lang)changeLanguage(lang);
- if(panel==='monthlySection'){$('timesheetExportPanel').open=typeof me==='undefined'||me?.role!=='admin';const m=takeApprovalMonth();if(m&&m!==$('month').value){$('month').value=m;setApprovalType('attendance');run(refresh)}}
+ if(panel==='monthlySection'){$('timesheetExportPanel').open=typeof me==='undefined'||me?.role!=='admin';const m=takeApprovalMonth(),t=takeApprovalType();
+  // From the dashboard's expenses line: the expenses list, everyone, what still waits.
+  if(t){$('approvalEngineer').value='all';$('approvalState').value='pending'}
+  if(m&&m!==$('month').value){$('month').value=m;setApprovalType(t||'attendance');run(refresh)}else if(t)setApprovalType(t)}
  sfMeasureModule();
 };
 function sfEmbeddedNavigate(panel){sfHost.sfUnifiedNavigateFromModule(window,panel)}

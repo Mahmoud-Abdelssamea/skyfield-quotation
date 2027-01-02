@@ -66,8 +66,9 @@ async function load(){
  await loadProjectVisibility();showPortal(true);renderSecCardBanner();placeExportTools();setAttendanceView(window.sfEmbeddedInitialPanel||'dailySection',false);
  const form=$('expenseForm');form.elements.day.value=today();form.elements.day.max=today();populateProjectSelect(form);
  $('month').value=takeApprovalMonth()||today().slice(0,7);
+ const handedType=takeApprovalType();
  window.sfAccountingInit?.();renderEngineerList();
- renderProjectChoices();renderTimesheetControls();await loadAllowedDay();window.sfAdminAttendanceInit?.();await loadAttendanceMonth();await refresh();if(window.sfEmbeddedLoaded)window.sfEmbeddedLoaded();
+ renderProjectChoices();renderTimesheetControls();await loadAllowedDay();window.sfAdminAttendanceInit?.();await loadAttendanceMonth();await refresh();if(handedType)setApprovalType(handedType);if(window.sfEmbeddedLoaded)window.sfEmbeddedLoaded();
 }
 async function allRows(table,start,end){let result=[];for(let offset=0;;offset+=500){const batch=await checked(db.from(table).select('*').gte('day',start).lt('day',end).order('day').order('id').range(offset,offset+499));result.push(...batch);if(batch.length<500)return result}}
 let approvalType='attendance',approvalFiltersReady=false,reviewRequest=0;
@@ -213,14 +214,19 @@ function exportTeamOverviewPdf(){
 // ── Summary cards above the approvals (administrators) ──
 // Month handed over by the dashboard's "Review" button (the oldest month with pending periods); used once.
 function takeApprovalMonth(){try{const m=sessionStorage.getItem('sfApprovalMonth');sessionStorage.removeItem('sfApprovalMonth');return me?.role==='admin'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m||'')?m:''}catch(e){return ''}}
-// Pending periods in every month, so the cards can point to months other than the one shown.
+// The list handed over with it: "expenses" from the dashboard's expenses line; used once.
+function takeApprovalType(){try{const t=sessionStorage.getItem('sfApprovalType');sessionStorage.removeItem('sfApprovalType');return me?.role==='admin'&&t==='expenses'?t:''}catch(e){return ''}}
+// Pending periods and expenses in every month, so the cards can point to months other than the one shown.
 let pendingByMonth={};
 async function loadPendingByMonth(){
- const by={};
+ const by={},slot=day=>{const k=String(day).slice(0,7);return by[k]||(by[k]={days:0,periods:new Set(),expenses:0})};
  try{for(let from=0;;from+=1000){const rows=await checked(db.from('sf_daily_records').select('user_id,period_id,day').eq('review','pending').order('day').range(from,from+999));
-  for(const r of rows){const k=String(r.day).slice(0,7),b=by[k]||(by[k]={days:0,periods:new Set()});b.days++;b.periods.add(r.user_id+'|'+(r.period_id||r.day))}
+  for(const r of rows){const b=slot(r.day);b.days++;b.periods.add(r.user_id+'|'+(r.period_id||r.day))}
+  if(rows.length<1000)break}
+  for(let from=0;;from+=1000){const rows=await checked(db.from('sf_daily_expenses').select('id,day').eq('review','pending').order('day').order('id').range(from,from+999));
+  for(const r of rows)slot(r.day).expenses++;
   if(rows.length<1000)break}}catch(error){pendingByMonth={};return}
- pendingByMonth=Object.fromEntries(Object.entries(by).map(([k,v])=>[k,{days:v.days,periods:v.periods.size}]));
+ pendingByMonth=Object.fromEntries(Object.entries(by).map(([k,v])=>[k,{days:v.days,periods:v.periods.size,expenses:v.expenses}]));
 }
 const monthLabel=k=>new Date(k+'-15T12:00:00').toLocaleDateString(language==='en'?'en-GB':'ar-SA-u-ca-gregory-nu-latn',{month:'long',year:'numeric'});
 function renderApprovalCards(){
@@ -236,8 +242,10 @@ function renderApprovalCards(){
 }
 function approvalElsewhere(month){
  const others=Object.entries(pendingByMonth).filter(([k])=>k!==month).sort(([a],[b])=>a.localeCompare(b));if(!others.length)return '';
- const n=p=>language==='en'?`${p} period${p>1?'s':''}`:`${p} فترة`;
- return `<div class="ap-elsewhere" role="note"><span>${esc(language==='en'?'Also awaiting approval in other months:':'بانتظار الاعتماد أيضًا في شهور أخرى:')}</span>${others.slice(0,4).map(([k,v])=>`<button type="button" class="secondary" data-ap-month="${k}">${esc(monthLabel(k))} · ${n(v.periods)}</button>`).join('')}</div>`;
+ const n=p=>language==='en'?`${p} period${p>1?'s':''}`:`${p} فترة`,x=e=>language==='en'?`${e} expense${e>1?'s':''}`:`${e} مصروف`;
+ // A month with periods opens on them; one with expenses only opens on the expenses.
+ const what=v=>[v.periods?n(v.periods):'',v.expenses?x(v.expenses):''].filter(Boolean).join(language==='en'?', ':'، ');
+ return `<div class="ap-elsewhere" role="note"><span>${esc(language==='en'?'Also awaiting approval in other months:':'بانتظار الاعتماد أيضًا في شهور أخرى:')}</span>${others.slice(0,4).map(([k,v])=>`<button type="button" class="secondary" data-ap-type="${v.periods?'attendance':'expenses'}" data-ap-month="${k}">${esc(monthLabel(k))} · ${esc(what(v))}</button>`).join('')}</div>`;
 }
 // ── Export tools: below the list for administrators, closed until needed ──
 function placeExportTools(){
@@ -535,7 +543,7 @@ function setupApprovalFilters(){
  $('periodBulkAll').onclick=()=>{for(const g of approvalGroups)if(bulkSelectable(g))selectedPeriods.add(g.key);renderApprovalTable()};
  $('periodBulkClear').onclick=()=>{selectedPeriods.clear();renderApprovalTable()};
  $('periodBulkApprove').onclick=()=>run(approveSelectedPeriods);
- $('approvalCards').onclick=e=>{const mb=e.target.closest('[data-ap-month]');if(mb){$('month').value=mb.dataset.apMonth;setApprovalType('attendance');run(refresh);return}const b=e.target.closest('[data-ap-card]');if(!b)return;const k=b.dataset.apCard;
+ $('approvalCards').onclick=e=>{const mb=e.target.closest('[data-ap-month]');if(mb){$('month').value=mb.dataset.apMonth;$('approvalEngineer').value='all';$('approvalState').value='pending';setApprovalType(mb.dataset.apType==='expenses'?'expenses':'attendance');run(refresh);return}const b=e.target.closest('[data-ap-card]');if(!b)return;const k=b.dataset.apCard;
   if(k==='missing')return setApprovalType('overview');
   $('approvalEngineer').value='all';$('approvalState').value='pending';setApprovalType(k==='expenses'?'expenses':'attendance')};
  $('teamOverview').onclick=e=>{const b=e.target.closest('[data-ov-user]');if(!b)return;$('approvalEngineer').value=b.dataset.ovUser;$('approvalState').value='all';syncApprovalExportEngineer();setApprovalType('attendance')};

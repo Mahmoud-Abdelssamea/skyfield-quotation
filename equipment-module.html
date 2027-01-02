@@ -158,8 +158,9 @@ window.eqSetLanguage=function(language){setLanguage(language);eqRenderBanner();}
 #eq-cert-list{list-style:none;margin:0;padding:0;max-height:55vh;overflow:auto;font-size:12px}
 #eq-cert-list li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #eef1f5;direction:ltr}
 /* Inside the main site: no own header or tabs (the main sidebar and page header take their place), one scroll,
-   and the main site's colours, cards and spacing. */
-.eq-embedded{--dark:#1A1A2E;--accent:#1F3864;--gold:#E8610A;--border:#E3E6EE;--input:#F7F8FC;--text:#1A1A2E;--muted:#6B6B80;--light:#F2F5FB}
+   and the main site's colours, cards and spacing. The colours are set on html.eq-embedded: the plain class loses to
+   the :root block further down. */
+html.eq-embedded{--dark:#1A1A2E;--accent:#1F3864;--gold:#E8610A;--border:#E3E6EE;--input:#F7F8FC;--text:#1A1A2E;--muted:#6B6B80;--light:#F2F5FB}
 .eq-embedded,.eq-embedded body{overflow:hidden;background:transparent}
 .eq-embedded body{min-height:0;font-family:'Inter','Tajawal',sans-serif}
 .eq-embedded .app-header,.eq-embedded body>nav{display:none!important}
